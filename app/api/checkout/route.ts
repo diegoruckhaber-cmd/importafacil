@@ -32,15 +32,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Sua sessão expirou. Entre novamente." }, { status: 401 });
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("plan,stripe_customer_id")
+      .select("plan,stripe_customer_id,subscription_status")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (String(profile?.plan || "FREE").toUpperCase() === "PRO") {
+    if (profileError || !profile) {
+      emit("failed", "profile_lookup");
+      return NextResponse.json({ error: "Não foi possível confirmar sua conta. Tente novamente antes de iniciar o checkout." }, { status: 503 });
+    }
+    if (["PRO", "BUSINESS"].includes(String(profile.plan || "FREE").toUpperCase()) || ["active","trialing","past_due","unpaid","incomplete","paused"].includes(String(profile.subscription_status || ""))) {
       emit("rejected", "already_pro");
-      return NextResponse.json({ error: "Seu plano PRO já está ativo." }, { status: 409 });
+      return NextResponse.json({ error: "Já existe uma assinatura ativa ou pendente para esta conta. Consulte a gestão de cobrança." }, { status: 409 });
     }
 
     const secret = process.env.STRIPE_SECRET_KEY;
@@ -76,7 +80,7 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
-      cache: "no-store",
+      cache: "no-store", signal: AbortSignal.timeout(15000),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || typeof data?.url !== "string") {
