@@ -12,6 +12,7 @@ export default function Upgrade(){
  const[status,setStatus]=useState("none");
  const[currentPeriodEnd,setCurrentPeriodEnd]=useState<string|null>(null);
  const[notice,setNotice]=useState("");
+ const[verified,setVerified]=useState(false);
 
  useEffect(()=>{(async()=>{
    const{data:{session}}=await supabase.auth.getSession();
@@ -19,38 +20,43 @@ export default function Upgrade(){
    const params=new URLSearchParams(window.location.search);
    if(params.get("portal")==="returned")setNotice("As alterações de cobrança são sincronizadas automaticamente após confirmação da Stripe.");
    try{
-     const response=await fetch("/api/subscription",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});
+     const response=await fetch("/api/subscription",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store",signal:AbortSignal.timeout(12000)});
      if(response.ok){
        const data=await response.json();
        setPlan(String(data.plan||"FREE").toUpperCase());
        setStatus(String(data.status||"none"));
        setCurrentPeriodEnd(data.currentPeriodEnd||null);
-     }
-   }finally{setReady(true)}
+       setVerified(true);
+     } else setError("Não foi possível confirmar sua assinatura. Recarregue a página.");
+   }catch{setError("Não foi possível confirmar sua assinatura. Recarregue a página.");}finally{setReady(true)}
  })()},[]);
 
  async function authenticatedPost(path:string){
    const{data:{session}}=await supabase.auth.getSession();
    if(!session?.access_token){location.href="/auth";return null}
-   return fetch(path,{method:"POST",headers:{Authorization:"Bearer "+session.access_token}});
+   return fetch(path,{method:"POST",headers:{Authorization:"Bearer "+session.access_token},signal:AbortSignal.timeout(20000)});
  }
 
  async function checkout(){
    setLoading(true);setError("");
-   const r=await authenticatedPost("/api/checkout");
-   if(!r){setLoading(false);return}
-   const d=await r.json().catch(()=>({}));
-   if(!r.ok){setError(d.error||"Não foi possível iniciar o checkout.");setLoading(false);return}
-   location.href=d.url;
+   try {
+     const r=await authenticatedPost("/api/checkout");
+     if(!r)return;
+     const d=await r.json().catch(()=>({}));
+     if(!r.ok||typeof d.url!=="string"){setError(d.error||"Não foi possível iniciar o checkout.");return}
+     location.href=d.url;
+   }catch{setError("Não foi possível iniciar o checkout. Tente novamente.");}finally{setLoading(false)}
  }
 
  async function manageBilling(){
    setPortalLoading(true);setError("");
-   const r=await authenticatedPost("/api/billing-portal");
-   if(!r){setPortalLoading(false);return}
-   const d=await r.json().catch(()=>({}));
-   if(!r.ok){setError(d.error||"Não foi possível abrir o portal de cobrança.");setPortalLoading(false);return}
-   location.href=d.url;
+   try{
+     const r=await authenticatedPost("/api/billing-portal");
+     if(!r)return;
+     const d=await r.json().catch(()=>({}));
+     if(!r.ok||typeof d.url!=="string"){setError(d.error||"Não foi possível abrir o portal de cobrança.");return}
+     location.href=d.url;
+   }catch{setError("Não foi possível abrir o portal de cobrança. Tente novamente.");}finally{setPortalLoading(false)}
  }
 
  const isPro=plan==="PRO";
@@ -86,7 +92,7 @@ export default function Upgrade(){
          {periodLabel&&<small>Período atual até {periodLabel}</small>}
        </div>
        <div style={{display:"grid",gap:10}}>
-         <button onClick={manageBilling} disabled={portalLoading||!ready} className="productPrimaryWide">
+         <button onClick={manageBilling} disabled={portalLoading||!ready||!verified} className="productPrimaryWide">
            {portalLoading?"Abrindo portal...":"Gerenciar assinatura e cobrança"}
          </button>
          <a href="/dashboard" className="productSecondaryWide">Ir para meu painel</a>
@@ -94,7 +100,7 @@ export default function Upgrade(){
        <p className="billingFine">No portal seguro da Stripe você pode atualizar a forma de pagamento, consultar faturas e solicitar o cancelamento da assinatura.</p>
      </>:<>
        <div className="priceLine"><strong>R$ 29,90</strong><span>/ mês</span></div>
-       <button onClick={checkout} disabled={loading||!ready} className="productPrimaryWide">{loading?"Abrindo checkout...":"Assinar PRO"}</button>
+       <button onClick={checkout} disabled={loading||!ready||!verified} className="productPrimaryWide">{loading?"Abrindo checkout...":"Assinar PRO"}</button>
        <p className="billingFine">O pagamento é processado com segurança pela Stripe. O plano PRO só é liberado após confirmação da assinatura.</p>
      </>}
      {error&&<p className="productError" role="alert">{error}</p>}
