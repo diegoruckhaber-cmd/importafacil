@@ -54,4 +54,19 @@ for tax in ["II","IPI"]:
     for k,n in removed[:12]: print("REMOVED",k,n)
 out={"publicationStatus":"review_only","mdic":mdic,"ipi":ipi,"unresolvedTipiRows":unresolved,"added":[[list(k),n] for k,n in (b-a).items()],"removed":[[list(k),n] for k,n in (a-b).items()]}
 Path("/tmp/review/semantic-review.json").write_text(json.dumps(out,ensure_ascii=False),encoding="utf8")
+# Build review evidence by affected NCM and component; no published files are touched.
+affected=sorted({(k[0],k[1]) for k in set(a)|set(b) if a[k]!=b[k]})
+old_by=collections.defaultdict(list); new_by=collections.defaultdict(list)
+for record in old["records"]: old_by[(record["tax"],record.get("ncm",record.get("ncmPrefix")))].append(record)
+for record in mdic+ipi: new_by[(record["tax"],record.get("ncm",record.get("ncmPrefix")))].append(record)
+print("AFFECTED_CODES",len(affected))
+for tax in ["II","IPI"]:
+    scoped=[k for k in affected if k[0]==tax]
+    missing=[k[1] for k in scoped if not new_by[k]]
+    print("AFFECTED_TAX",tax,len(scoped),"MISSING_CODES",missing)
+    print("AFFECTED_LIST",tax,",".join(k[1] for k in scoped))
+# Preserve complete old and new records for legal and historical review.
+patch={"publicationStatus":"candidate_only","mdicDate":"2026-12-10","tipiRelease":"novembro/2026",
+       "changes":[{"tax":k[0],"code":k[1],"previous":old_by[k],"candidate":new_by[k]} for k in affected]}
+Path("/tmp/review/affected-records.json").write_text(json.dumps(patch,ensure_ascii=False,indent=2),encoding="utf8")
 print("REVIEW_REQUIRED: no automatic publication")
