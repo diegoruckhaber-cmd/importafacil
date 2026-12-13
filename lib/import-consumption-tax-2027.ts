@@ -37,10 +37,10 @@ export function calculateConsumptionImport2027(input: ConsumptionTax2027Input) {
   if (values.some(v => !Number.isSafeInteger(v) || v < 0)) return { status: "blocked" as const, reason: "invalid_or_missing_base" };
   // A nonzero CIDE on fuels requires explicit review of the specific fuel regime.
   if (input.baseCents.cideFuel !== 0) return { status: "blocked" as const, reason: "specific_fuel_regime" };
-  const base = values.reduce((sum, value) => sum + BigInt(value), 0n);
+  const base = values.reduce((sum, value) => sum + BigInt(value), BigInt(0));
   if (base > BigInt(Number.MAX_SAFE_INTEGER)) return { status: "blocked" as const, reason: "base_overflow" };
   // Separate amounts for each tax component, rounded to cents for the estimate.
-  const tax = (bps: number) => Number((base * BigInt(bps) + 5000n) / 10000n);
+  const tax = (bps: number) => Number((base * BigInt(bps) + BigInt(5000)) / BigInt(10000));
   const cbs = tax(IMPORT_CONSUMPTION_2027.cbsStandardBps);
   const ibsState = tax(IMPORT_CONSUMPTION_2027.ibsStateBps);
   const ibsMunicipal = tax(IMPORT_CONSUMPTION_2027.ibsMunicipalBps);
