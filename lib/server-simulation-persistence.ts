@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseAdminHeaders, supabaseElevatedKeyFromEnv } from "./supabase-admin.ts";
 
-export async function persistOfficialSimulation(userId: string, name: string, input: unknown, result: unknown, requestId = randomUUID(), mode: "v2" | "sc" | "legacy" = "legacy") {
+export async function persistOfficialSimulation(userId: string, name: string, input: unknown, result: unknown, requestId: string = randomUUID(), mode: "v2" | "sc" | "legacy" = "legacy") {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url) throw new Error("Persistência indisponível.");
   const execution = {
