@@ -154,6 +154,8 @@ const cachedSupabaseAccessToken = () => {
 export default function SimulationV2Page() {
   const next = useRef(2);
   const resultRef = useRef<HTMLElement | null>(null);
+  const saveInFlight = useRef(false);
+  const pendingSave = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const [name, setName] = useState("Pré-estudo de importação");
   const [date, setDate] = useState(today);
   const [destinationUf, setDestinationUf] = useState("SC");
@@ -317,7 +319,8 @@ export default function SimulationV2Page() {
   }
 
   async function save() {
-    if (!result || saving) return;
+    if (!result || saving || saveInFlight.current) return;
+    saveInFlight.current = true;
     setSaving(true);
     setSaveMessage("");
     const controller = new AbortController();
@@ -346,10 +349,19 @@ export default function SimulationV2Page() {
         return;
       }
 
+      const input = payload();
+      const fingerprintBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ name, input })));
+      const fingerprint = Array.from(new Uint8Array(fingerprintBytes), byte => byte.toString(16).padStart(2, "0")).join("");
+      const storageKey = `importafacil:pending-save:${fingerprint}`;
+      let storedId: string | null = null;
+      try { storedId = sessionStorage.getItem(storageKey); } catch { /* storage may be unavailable */ }
+      const requestId = pendingSave.current?.fingerprint === fingerprint ? pendingSave.current.requestId : storedId || crypto.randomUUID();
+      pendingSave.current = { fingerprint, requestId };
+      try { sessionStorage.setItem(storageKey, requestId); } catch { /* in-memory fallback */ }
       const request = fetch("/api/simulations", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ mode: "v2", name, input: payload(), result }),
+        body: JSON.stringify({ mode: "v2", name, input, result, requestId }),
         signal: controller.signal,
       }).then(async (response) => {
         const raw = await response.text();
@@ -367,6 +379,7 @@ export default function SimulationV2Page() {
       if (!response.ok) throw new Error(data.error || "Não foi possível salvar.");
       if (!data.id) throw new Error("A simulação foi processada, mas o histórico não retornou um identificador válido.");
 
+      try { sessionStorage.removeItem(storageKey); } catch { /* no-op */ }
       setSaveMessage("Simulação salva com sucesso. Abrindo o histórico...");
       setSaving(false);
       window.setTimeout(() => { location.assign(`/simulacao/${data.id}`); }, 350);
@@ -377,6 +390,7 @@ export default function SimulationV2Page() {
         : error instanceof Error ? error.message : "Não foi possível salvar.");
     } finally {
       if (timeoutId != null) window.clearTimeout(timeoutId);
+      saveInFlight.current = false;
       setSaving(false);
     }
   }
