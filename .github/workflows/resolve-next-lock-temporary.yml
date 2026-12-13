@@ -1,0 +1,18 @@
+name: Resolve security dependency lock (temporary)
+on:
+  push:
+    branches: [chore/resolve-next-lock-dec2026]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve patched Next.js without lifecycle scripts
+        run: |
+          npm install next@16.5.1 --save-exact --package-lock-only --ignore-scripts --no-audit
+          node -e 'const fs=require("fs");for(const f of ["package.json","package-lock.json"]){const s=fs.readFileSync(f,"utf8");for(let i=0;i<s.length;i+=2000)console.log("LOCK_CHUNK "+f+" "+i+" "+JSON.stringify(s.slice(i,i+2000)));console.log("LOCK_END "+f+" "+s.length)}'
