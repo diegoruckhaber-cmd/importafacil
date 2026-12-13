@@ -21,7 +21,8 @@ const blocked=executeOfficialSimulationV2({...base,date:"2027-01-01",companyTaxR
 assert.equal(blocked.summary,null);
 assert.equal(blocked.status,"blocked");
 const scope=getReleaseScope();
-assert.equal(scope.unrestrictedCommercial.status,"blocked_by_certification");
+assert.equal(scope.unrestrictedCommercial.certificationStatus,"blocked_by_certification");
+assert.equal(scope.unrestrictedCommercial.commercialLaunchAuthorized,false);
 const checkout=fs.readFileSync("app/api/checkout/route.ts","utf8");
 assert.match(checkout,/profileError \|\| !profile/);
 assert.match(checkout,/\["active","trialing","past_due","unpaid","incomplete","paused"\]/);
