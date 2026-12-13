@@ -23,6 +23,10 @@ for ti,t in enumerate(doc.tables):
         if explicit: current=ns["normalize_ncm"](code)
         elif code and not ex: current=None
         rate=ns["parse_rate"](raw)
+        # TIPI (unlike II) contains legally published rates above 100%.
+        # Preserve these in the review candidate; do not imply runtime support.
+        if rate is None and re.fullmatch(r"\d+(?:[,.]\d+)?",raw):
+            rate=float(raw.replace(",","."))
         treatment="NT" if ns["norm"](raw) in {"nt","naotributado"} else "RATE"
         if treatment=="NT": rate=0.0
         if not raw: continue
@@ -31,9 +35,11 @@ for ti,t in enumerate(doc.tables):
         ipi.append({"tax":"IPI","kind":"TIPI","ncm":current,"rate":rate,"taxTreatment":treatment,"exCode":ex.group(1).zfill(3) if ex else None,"description":desc,"table":ti,"row":ri})
 print("MDIC_RECORDS",len(mdic),"LETEC_PLUS",sum(x["kind"]=="LETEC_PLUS" for x in mdic))
 print("TIPI_TABLES",table_count,"TIPI_RECORDS",len(ipi),"UNRESOLVED",len(unresolved))
+print("IPI_ABOVE_100",[(x["ncm"],x["exCode"],x["rate"]) for x in ipi if x["rate"]>100])
+assert not unresolved, "Unresolved taxable TIPI rows; review blocked"
 for x in unresolved[:25]: print("TIPI_REVIEW",x)
 def key(x):
-    return (x["tax"],x.get("ncm",x.get("ncmPrefix")),x["kind"],x.get("exCode") or "",x.get("validFrom") or "",x.get("validTo") or "",str(x.get("quota") or ""),x.get("quotaUnit") or "",x.get("rate"),x.get("taxTreatment") or "")
+    return (x["tax"],x.get("ncm",x.get("ncmPrefix")),x["kind"],x.get("exCode") or "",x.get("validFrom") or "",x.get("validTo") or "",str(x.get("quota") or ""),x.get("quotaUnit") or "",round(x["rate"],8) if isinstance(x.get("rate"),(float,int)) else None,x.get("taxTreatment") or "")
 a=collections.Counter(map(key,old["records"])); b=collections.Counter(map(key,mdic+ipi))
 for tax in ["II","IPI"]:
     added=[(k,n) for k,n in (b-a).items() if k[0]==tax]
