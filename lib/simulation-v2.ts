@@ -1,3 +1,4 @@
+import { assessImportTaxDate, importTaxDateMessage } from "./import-tax-period.ts";
 import { resolveFederalTaxes, type FederalTaxResolution } from "./federal-tax-resolution.ts";
 import { analyzeImportTaxCredits2026, type CompanyTaxRegime, type GoodsApplication } from "./tax-profile.ts";
 import {
@@ -270,10 +271,11 @@ export function runImportSimulationV2(input: SimulationV2Input) {
 
   // The current federal and credit engines are homologated for 2026 only.
   // Do not reuse their values after the CBS/IBS transition without a versioned rule set.
-  if (String(input.date) >= "2027-01-01") {
+  const taxDateStatus = assessImportTaxDate(input.date);
+  if (taxDateStatus !== "supported") {
     const issue: SimulationV2Issue = {
-      code: "tax_regime_2027_not_homologated", level: "blocking", scope: "operation",
-      message: "As regras da reforma tributária para fatos geradores a partir de 01/01/2027 ainda não estão homologadas no ImportaFácil. Nenhum cálculo oficial foi emitido para esta data.",
+      code: taxDateStatus, level: "blocking", scope: "operation",
+      message: importTaxDateMessage(taxDateStatus),
     };
     return responseWithoutCalculation(input, [], [issue], "blocked");
   }

@@ -1,3 +1,4 @@
+import { assessImportTaxDate, importTaxDateMessage, currentBrazilCalendarDate } from "../../../lib/import-tax-period";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { executeOfficialSimulationV2 } from "../../../lib/server-simulation-v2";
@@ -49,6 +50,12 @@ export async function POST(req: Request) {
     if ("error" in auth) return auth.error;
     const authenticated: Authenticated = { supabase: auth.supabase, user: { id: auth.user.id } };
 
+    if (body.mode !== undefined && !["v2", "sc", "legacy"].includes(body.mode)) {
+      return NextResponse.json({ error: "Modo de simulação inválido." }, { status: 400 });
+    }
+    const operationDate = body.mode === "v2" || body.mode === "sc" ? body.input?.date ?? (body.mode === "sc" ? body.input?.importDate : undefined) : body.input?.date ?? body.input?.importDate ?? currentBrazilCalendarDate();
+    const dateStatus = assessImportTaxDate(operationDate);
+    if (dateStatus !== "supported") return NextResponse.json({ error: importTaxDateMessage(dateStatus), code: dateStatus }, { status: 400 });
     const requestId = body.requestId;
     if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))) {
       return NextResponse.json({ error: "Identificador de salvamento inválido." }, { status: 400 });

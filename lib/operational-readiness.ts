@@ -76,8 +76,12 @@ export async function getOperationalReadiness() {
 
   const mdicStatus = mdicReconciliationStatus(auditResults);
 
+  // Technical freshness is not commercial certification. The December delta is
+  // partial and the 2027 engine still needs end-to-end homologation.
+  const commercialLaunchBlockers = [...blockers, "federal_december_review_partial", "tax_regime_2027_not_homologated", "authenticated_e2e_not_certified"];
   return {
     checkedAt: new Date().toISOString(), status: blockers.length ? "blocked" as const : "ready" as const,
+    commercialLaunch: { status: "blocked" as const, blockers: commercialLaunchBlockers },
     blockers, audits: auditResults,
     federalSource: { status: sourceStatus, publishedVersion: FEDERAL_TARIFF_SOURCE_MANIFEST_VERSION, latestWorkbook, url: FEDERAL_TARIFF_OFFICIAL_PAGE },
     tipiSource: { status: tipiStatus, publishedVersion: RFB_TIPI_SOURCE_VERSION, latestUpdate: latestTipiUpdate, url: RFB_TIPI_OFFICIAL_PAGE },

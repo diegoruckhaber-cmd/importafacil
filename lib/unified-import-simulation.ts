@@ -1,3 +1,4 @@
+import { requireSupportedImportTaxDate } from "./import-tax-period.ts";
 import { calculateSCMultiItemFinalCost } from "./sc-multi-item-final-cost-engine.ts";
 import { decideSCItem } from "./sc-decision-engine.ts";
 import { resolveSCBenefit, type SCBenefitResolution } from "./sc-benefit-resolution.ts";
@@ -97,7 +98,7 @@ function requireJurisdiction(destinationUf: string) {
 }
 
 export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationInput) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.date ?? ""))) throw new Error("Informe uma data de importação válida.");
+  requireSupportedImportTaxDate(input.date);
   const destinationUf = normalizeUf(input.destinationUf);
   if (!/^[A-Z]{2}$/.test(destinationUf)) throw new Error("Informe uma UF válida com 2 letras.");
   const jurisdiction = requireJurisdiction(destinationUf);
