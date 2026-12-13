@@ -8,7 +8,7 @@ export default function TermsPage() {
     <main style={{maxWidth:860,margin:"0 auto",padding:"56px 24px 80px",lineHeight:1.65,color:"#222"}}>
       <a href="/" style={{color:"#111",fontWeight:800}}>← ImportaFácil</a>
       <h1 style={{fontSize:42,margin:"28px 0 8px"}}>Termos de uso do beta</h1>
-      <p style={{color:"#666"}}>Versão de 18/09/2026 · beta controlado</p>
+      <p style={{color:"#666"}}>Versão de 13/12/2026 · beta controlado</p>
 
       <h2>Finalidade</h2>
       <p>O ImportaFácil é uma ferramenta de apoio ao pré-estudo de importações. Ele organiza premissas, fontes fiscais suportadas, cálculos e alertas para auxiliar a análise de uma operação.</p>
@@ -18,6 +18,8 @@ export default function TermsPage() {
 
       <h2>Escopo fiscal</h2>
       <p>Santa Catarina possui motor estadual específico nos cenários suportados. Nas demais UFs ativadas como <strong>general_rate_only</strong>, o cálculo automático cobre a regra geral homologada de ICMS de importação. Benefícios, reduções, isenções, substituição tributária, diferimentos, antecipações e regimes especiais permanecem fora desse escopo salvo quando o produto declarar suporte explícito.</p>
+
+      <p>Operações a partir de 01/01/2027 permanecem bloqueadas até a homologação das regras da reforma tributária. A revisão federal de dezembro de 2026 é parcial; tratamentos divergentes exigem validação.</p>
 
       <h2>Fail-closed</h2>
       <p>Quando o motor não consegue provar um tratamento com os dados e fontes suportados, ele pode exigir informação adicional, emitir alerta, bloquear o cálculo ou marcar a operação como não suportada. Não contorne esses estados tratando-os como resultado definitivo.</p>
