@@ -1,0 +1,130 @@
+/** Real Chromium navigation with isolated synthetic auth/billing/storage.
+ * The local Next server executes the real calculation endpoint.
+ * No production accounts, writes, credentials or payments are used.
+ */
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
+const { chromium }=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const base="http://127.0.0.1:3000";
+const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
+const page=await context.newPage();
+const user={id:"fbca6c25-6e67-4783-a9a1-b4fbca8e4ef1",aud:"authenticated",role:"authenticated",email:"audit@example.invalid",email_confirmed_at:"2026-01-01T00:00:00Z",app_metadata:{provider:"email",providers:["email"]},user_metadata:{full_name:"Audit fixture"},created_at:"2026-01-01T00:00:00Z"};
+const exp=Math.floor(Date.now()/1000)+3600;
+const part=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+const token=part({alg:"HS256",typ:"JWT"})+"."+part({sub:user.id,role:"authenticated",aud:"authenticated",exp,iat:exp-3600})+".synthetic";
+const session={access_token:token,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:exp,user};
+let plan="FREE", saved=[], attempts=[], simulatedFailure=true, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
+const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,DELETE"},body:JSON.stringify(data)});
+await context.route("**/*",async route=>{
+ const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
+ if(u.hostname==="fixture.invalid"){
+  if(method==="OPTIONS")return json(route,{});
+  if(p==="/auth/v1/token"){authCalls++;return json(route,session);}
+  if(p==="/auth/v1/user")return json(route,user);
+  if(p==="/auth/v1/recover"){recoverCalls++;return json(route,{});}
+  if(p==="/auth/v1/logout")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*"}});
+  if(p==="/rest/v1/profiles")return json(route,{plan});
+  if(p==="/rest/v1/simulations"){
+   const id=u.searchParams.get("id");
+   return json(route,id?saved.find(s=>"eq."+s.id===id)??null:saved);
+  }
+  return json(route,{},404);
+ }
+ // Fail closed: no external network request from the browser, including Stripe.
+ if(u.origin!==base)return route.abort();
+ if(p==="/api/subscription")return json(route,{plan,status:plan==="PRO"?"active":"none",currentPeriodEnd:null});
+ if(p==="/api/simulations"&&method==="POST"){
+  const body=route.request().postDataJSON(); attempts.push(body.requestId);
+  assert.equal(route.request().headers().authorization,"Bearer "+token);
+  assert.ok(latestCalculation?.summary);
+  if(!saved.length)saved.push({id:"b9231fc4-0448-4db7-8d80-87b17f01d92c",name:body.name,input:body.input,result:latestCalculation,created_at:"2026-12-13T00:00:00Z",server_execution:{id:"fixture",source:"official_server"}});
+  if(simulatedFailure){simulatedFailure=false;return route.abort();}
+  return json(route,{id:saved[0].id,persistence:"saved",result:saved[0].result});
+ }
+ if(p==="/api/checkout"){checkoutCalls++;return json(route,{url:base+"/fixture-checkout"});}
+ if(p==="/api/billing-portal"){portalCalls++;return json(route,{url:base+"/fixture-portal"});}
+ if(p==="/fixture-checkout"||p==="/fixture-portal")return route.fulfill({contentType:"text/html",body:"<h1>Isolated billing fixture</h1>"});
+ if(p==="/api/simulation-v2"&&method==="POST"){
+  const response=await route.fetch();latestCalculation=await response.json();return route.fulfill({response});
+ }
+ if(method!=="GET"&&method!=="HEAD")return json(route,{error:"Mutation disabled in browser audit"},403);
+ return route.continue();
+});
+const visible=async locator=>{await locator.waitFor({state:"visible",timeout:20000});};
+const click=async (name)=>page.getByRole("button",{name,exact:true}).click();
+try{
+ await page.goto(base+"/auth?mode=login");
+ await visible(page.getByRole("heading",{name:"Entrar no ImportaFácil"}));
+ await click("Esqueci minha senha");
+ await page.getByLabel("E-mail",{exact:true}).fill(user.email);
+ await click("Enviar link de recuperação");
+ await visible(page.getByText(/Se existir uma conta para este e-mail/));
+ assert.equal(recoverCalls,1);
+ await page.goto(base+"/auth?mode=login");
+ await page.getByLabel("E-mail",{exact:true}).fill(user.email);
+ await page.getByLabel("Senha",{exact:true}).fill("FixtureOnly123!");
+ await click("Entrar");
+ await page.waitForURL("**/dashboard",{timeout:20000});
+ await visible(page.getByRole("heading",{name:"Painel de simulações"}));
+ assert.equal(authCalls,1);
+ console.log("BROWSER PASS login and password recovery UI (mock auth)");
+ await page.goto(base+"/simulacao-v2");
+ await visible(page.getByRole("heading",{name:"Nova simulação de importação"}));
+ const field=(name,tag)=>page.locator("label").filter({hasText:name}).locator(tag).first();
+ await field("Nome do pré-estudo","input").fill("Auditoria E2E sintética");
+ await page.locator('input[type="date"]').fill("2026-09-22");
+ await field("Regime tributário da empresa","select").selectOption("lucro-real");
+ await field("Modal","select").selectOption("air");
+ await page.getByPlaceholder("Digite ao menos 2 números").fill("32081020");
+ await page.getByPlaceholder("Ex.: China").fill("México");
+ await field("Peso líquido kg","input").fill("150");
+ await field("Peso líquido kg","input").blur();
+ await click("Calcular importação");
+ await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
+ assert.ok(latestCalculation?.summary?.landedCostBrl>0);
+ const downloadPromise=page.waitForEvent("download",{timeout:20000});
+ await click("Baixar PDF personalizado");
+ const file=await downloadPromise;
+ const path=await file.path();
+ const bytes=await readFile(path);
+ assert.equal(bytes.subarray(0,4).toString(),"%PDF");
+ assert.ok(bytes.length>3000);
+ await click("Salvar no histórico");
+ await visible(page.getByText("Não foi possível salvar esta simulação.",{exact:true}));
+ await click("Salvar no histórico");
+ await page.waitForURL("**/simulacao/"+saved[0].id,{timeout:20000});
+ await visible(page.getByRole("heading",{name:"Auditoria E2E sintética"}));
+ assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);assert.equal(saved.length,1);
+ await visible(page.getByText("Custo econômico líquido",{exact:true}));
+ console.log("BROWSER PASS real calculation, PDF download, retry key, saved detail (mock persistence)");
+ await page.goto(base+"/dashboard");
+ await visible(page.getByText("Auditoria E2E sintética",{exact:true}));
+ await page.goto(base+"/comparar");
+ await visible(page.getByText("RECURSO PRO",{exact:true}));
+ await page.goto(base+"/relatorio?id="+saved[0].id);
+ await visible(page.getByText("RECURSO PRO",{exact:true}));
+ await page.goto(base+"/upgrade");
+ await click("Assinar PRO");
+ await page.waitForURL("**/fixture-checkout");
+ assert.equal(checkoutCalls,1);
+ plan="PRO";
+ await page.goto(base+"/upgrade");
+ await visible(page.getByRole("heading",{name:"Seu PRO está ativo."}));
+ await click("Gerenciar assinatura e cobrança");
+ await page.waitForURL("**/fixture-portal");
+ assert.equal(portalCalls,1);
+ await page.goto(base+"/relatorio?id="+saved[0].id);
+ await visible(page.getByRole("button",{name:"Baixar PDF personalizado"}));
+ console.log("BROWSER PASS FREE/PRO presentation, checkout/portal navigation (mock billing)");
+ await page.goto(base+"/simulacao-v2");
+ await visible(page.getByRole("heading",{name:"Nova simulação de importação"}));
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+5),"mobile layout overflows");
+ await page.screenshot({path:"/tmp/importafacil-browser-mobile.png",fullPage:true});
+ console.log("BROWSER PASS mobile 390px viewport");
+ // Check the real deployed public health only; no mutation or auth test on production.
+ const health=await fetch("https://importafacil-gamma.vercel.app/api/health/database",{signal:AbortSignal.timeout(15000)});
+ assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
+ console.log("PRODUCTION PASS database readiness");
+}finally{await browser.close();}

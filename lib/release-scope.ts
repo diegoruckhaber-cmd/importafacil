@@ -21,10 +21,13 @@ export function getReleaseScope() {
     },
     unrestrictedCommercial: {
       status: p0Clear && activation.status === "safe" && nationalCoverage ? "eligible_for_release_review" as const : "blocked_by_state_scope" as const,
+      certificationStatus: "blocked_by_certification" as const,
+      commercialLaunchAuthorized: false as const,
+      blockers: ["federal_december_review_partial", "tax_regime_2027_not_homologated", "authenticated_production_e2e_not_certified", "real_user_pilot_not_completed"],
       activeUfs,
       missingUfCount: 27 - activeUfs.length,
       notice: nationalCoverage
-        ? "Cobertura estadual nacional homologada; release irrestrito pode seguir para revisão."
+        ? "Cobertura estadual nacional homologada no escopo declarado; lançamento irrestrito permanece bloqueado pela homologação fiscal e funcional."
         : "Lançamento nacional irrestrito bloqueado enquanto a cobertura estadual homologada não alcançar todas as UFs.",
     },
   };
