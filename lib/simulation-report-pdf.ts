@@ -289,7 +289,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     ];
     const sub = "Aplicação: " + labelApplication(application) + (row.federal?.mercosurEuPreference?.appliedPreference ? " | Mercosul-UE aplicado" : "");
     const rowLines = cells.map((value, ci) => ci === 1 ? nameLines : wrapText(value, regular, ci >= 6 ? 5.6 : 6.2, cols[ci].w - 2));
-    const height = Math.max(...rowLines.map(lines => lines.length)) * 8 + 24;
+    const height = Math.max(...rowLines.map(lines => lines.length)) * 8 + 33;
     if (y - height < 42) { addPage(); tableHeader(); }
     cols.forEach((col, ci) => {
       const font = ci === 1 ? bold : regular;
@@ -305,6 +305,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     const pis = pct(taxLinePct(row.calculation?.taxLines?.pisImport));
     const cofins = pct(taxLinePct(row.calculation?.taxLines?.cofinsImport));
     page.drawText("PIS-Importação: " + pis + " | Cofins-Importação: " + cofins, { x: margin + 24, y: detailY - 8, size: 6.2, font: regular, color: TEXT });
+    page.drawText("Preço-alvo/un.: " + money(row.commercial?.targetSalePricePerUnitBrl), { x: margin + 24, y: detailY - 16, size: 6.2, font: regular, color: TEXT });
     y -= height;
     page.drawLine({ start: { x: margin, y: y + 4 }, end: { x: A4.width - margin, y: y + 4 }, thickness: 0.45, color: LINE });
   });
@@ -333,7 +334,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("ICMS-Importação (" + (uniqueRateLabel(items, (row) => taxLinePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate) || "por item") + ")", money(summary.icmsImportBrl), false);
   keyValueRow("Defesa comercial", money(summary.defenseCommercialBrl), false);
   const totalTaxes = Number(summary.iiBrl || 0) + Number(summary.ipiBrl || 0) + Number(summary.pisImportBrl || 0) + Number(summary.cofinsImportBrl || 0) + Number(summary.icmsImportBrl || 0) + Number(summary.defenseCommercialBrl || 0);
-  keyValueRow("Total de tributos e defesa comercial", money(totalTaxes), true, true);
+  keyValueRow("Total de tributos e defesa comercial", [summary.iiBrl, summary.ipiBrl, summary.pisImportBrl, summary.cofinsImportBrl, summary.icmsImportBrl, summary.defenseCommercialBrl].every(v => v != null && Number.isFinite(Number(v))) ? money(totalTaxes) : "A validar", true, true);
 
   page.drawText("DESPESAS E LOGÍSTICA", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   keyValueRow("Taxa Siscomex", money(summary.siscomexBrl), false);
@@ -341,7 +342,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Armazenagem", money(summary.storageBrl), false);
   keyValueRow("Outras despesas", money(summary.otherExpensesBrl), false);
   const totalExpenses = Number(summary.siscomexBrl || 0) + Number(summary.afrmmBrl || 0) + Number(summary.storageBrl || 0) + Number(summary.otherExpensesBrl || 0);
-  keyValueRow("Total de despesas e logística", money(totalExpenses), true, true);
+  keyValueRow("Total de despesas e logística", [summary.siscomexBrl, summary.afrmmBrl, summary.storageBrl, summary.otherExpensesBrl].every(v => v != null && Number.isFinite(Number(v))) ? money(totalExpenses) : "A validar", true, true);
 
   page.drawText("CRÉDITOS RECUPERÁVEIS ESTIMADOS", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   keyValueRow("IPI", money(summary.ipiCreditBrl), false);
@@ -356,6 +357,8 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Desembolso bruto", money(summary.grossDisbursementBrl ?? summary.landedCostBrl), true, true);
   keyValueRow("Créditos recuperáveis", summary.recoverableTaxCreditsBrl == null ? "A validar" : money(summary.recoverableTaxCreditsBrl), true);
   keyValueRow("Custo econômico líquido", summary.economicNetCostBrl == null ? "A validar" : money(summary.economicNetCostBrl), true, true);
+  keyValueRow("Receita alvo", money(summary.targetRevenueBrl), true);
+  keyValueRow("Lucro estimado", money(summary.estimatedProfitBrl), true);
 
   {
     addPage();
