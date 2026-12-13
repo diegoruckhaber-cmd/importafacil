@@ -40,6 +40,8 @@ jobs:
               print('TABLE',len(t.rows),len(t.columns))
               for row in t.rows[:5]: print([c.text[:150] for c in row.cells])
           PY
+      - name: Compare official records with published snapshot
+        run: python scripts/review-federal-dec2026.py
       - name: Keep sources as review evidence
         uses: actions/upload-artifact@v4
         with:
