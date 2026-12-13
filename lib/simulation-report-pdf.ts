@@ -240,7 +240,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   const meta = [
     ["SIMULAÇÃO", scenario],
     ["EMISSÃO", reportDate],
-    ["DATA DA IMPORTAÇÃO", String(input.date || "-")],
+    ["DATA DA IMPORTAÇÃO", typeof input.date==="string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date.split("-").reverse().join("/") : "-"],
     ["STATUS", result.status === "calculated" ? "Concluído" : result.status === "alert" ? "Concluído com alertas" : "Incompleto"],
   ];
   const metaW = contentWidth / 4;
@@ -379,7 +379,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Armazenagem", money(summary.storageBrl), false);
   keyValueRow("Total de logística local", [summary.afrmmBrl,summary.storageBrl].every(v=>reportNumber(v)!==null)?money(Number(summary.afrmmBrl)+Number(summary.storageBrl)):"A validar",true,true);
 
-  ensure(28);
+  ensure(74);
   page.drawText("CRÉDITOS RECUPERÁVEIS ESTIMADOS", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   const creditComplete=reportNumber(summary.recoverableTaxCreditsBrl)!==null;
   keyValueRow("IPI", creditComplete?money(summary.ipiCreditBrl):"A validar", false);
@@ -388,7 +388,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Cofins-Importação", creditComplete?money(summary.cofinsImportCreditBrl):"A validar", false);
   keyValueRow("Total de créditos recuperáveis", summary.recoverableTaxCreditsBrl == null ? "A validar" : money(summary.recoverableTaxCreditsBrl), true, true);
 
-  ensure(28);
+  ensure(62);
   page.drawText("FECHAMENTO DA OPERAÇÃO", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   const weights = (input.items || []).map((item:any)=>reportNumber(item.weightKg));
   const totalWeight = weights.length && weights.every((weight:number|null)=>weight!==null) ? weights.reduce((sum:number,weight:number)=>sum+weight,0) : null;
@@ -402,7 +402,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Lucro estimado (antes dos tributos da venda)", money(summary.estimatedProfitBrl), true);
 
   {
-    addPage();
+    ensure(80);
     section("Detalhamento tributário por mercadoria");
     items.forEach((row,index)=>{
       const cost=rowCosts[index],source=cost.source;
