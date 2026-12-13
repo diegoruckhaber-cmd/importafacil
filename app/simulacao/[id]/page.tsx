@@ -14,7 +14,8 @@ export default function SimulationDetail(){
   let active=true; const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),12000);
   setLoading(true);setError("");setSim(null);
   (async()=>{try {
-    const {data:{user},error:authError}=await supabase.auth.getUser();
+    const authDeadline=new Promise<never>((_,reject)=>controller.signal.addEventListener("abort",()=>reject(new Error("A consulta excedeu o tempo limite. Tente novamente.")),{once:true}));
+    const {data:{user},error:authError}=await Promise.race([supabase.auth.getUser(),authDeadline]);
     if(!active)return;
     if(authError && (authError.name==="AuthRetryableFetchError" || (authError.status??0)>=500))throw new Error("Serviço de autenticação temporariamente indisponível.");
     if(!user){location.href="/auth?mode=login";return}
