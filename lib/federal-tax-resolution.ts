@@ -86,14 +86,15 @@ export type FederalTaxResolutionInput = {
 };
 
 const DEFAULT_SNAPSHOT_PATH = path.join(process.cwd(), "data", "federal", "official-snapshot-2026-09-08.json");
-const TEMPORARY_KINDS = new Set(["SUPPLY_SHORTAGE", "LETEC", "LEBIT_BK", "WTO_CONCESSION", "DCC", "ACE14_AUTOMOTIVE"]);
+const TEMPORARY_KINDS = new Set(["SUPPLY_SHORTAGE", "LETEC", "LEBIT_BK", "WTO_CONCESSION", "DCC", "ACE14_AUTOMOTIVE", "LETEC_PLUS"]);
 let cachedSnapshot: FederalOfficialSnapshot | null = null;
 
 const normalizeNcm = (value?: string) => String(value ?? "").replace(/\D/g, "");
 const normalizeEx = (value?: string) => {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
-  return /^\d+$/.test(raw) && raw.length < 3 ? raw.padStart(3, "0") : raw;
+  const match = raw.match(/^(?:Ex\s*)?(\d{1,3})$/i);
+  return match ? match[1].padStart(3, "0") : raw;
 };
 const activeOn = (record: FederalSnapshotRecord, date: string) => (!record.validFrom || date >= record.validFrom) && (!record.validTo || date <= record.validTo);
 const compactCandidate = (record: FederalSnapshotRecord) => ({ kind: record.kind, rate: record.rate, exCode: record.exCode, quota: record.quota, quotaUnit: record.quotaUnit, validFrom: record.validFrom, validTo: record.validTo, description: record.description, legalBasis: record.legalBasis });
@@ -131,6 +132,9 @@ function resolveII(snapshot: FederalOfficialSnapshot, ncm: string, date: string,
   if (aeronautical.length && input.aeronauticalEligible !== false) warnings.push("A NCM aparece no escopo potencial do Anexo III (setor aeronáutico). O benefício setorial não foi presumido nem transformado em alíquota; valide o enquadramento se aplicável.");
 
   const activeSpecial = exact.filter((record) => TEMPORARY_KINDS.has(record.kind) && activeOn(record, date) && typeof record.rate === "number");
+  // Letec+ quotas require origin/FTA eligibility beyond the current input contract.
+  const letEcPlusQuotas = activeSpecial.filter(record => record.kind === "LETEC_PLUS" && record.quota != null);
+  if (letEcPlusQuotas.length) return component("requires_input", null, ["LETEC+: validar origem, acordo comercial e alocação da quota antes do cálculo."], letEcPlusQuotas, { source: "MDIC Tarifas Vigentes", sourceUrl: snapshot.sources.mdic?.sourceUrl });
   if (!activeSpecial.length) return { ...base, warnings, source: "MDIC Tarifas Vigentes", sourceUrl: snapshot.sources.mdic?.sourceUrl };
 
   const eligible: FederalSnapshotRecord[] = [];
@@ -173,6 +177,8 @@ function resolveIPI(snapshot: FederalOfficialSnapshot, ncm: string, input: Feder
   const records = snapshot.records.filter((record) => record.tax === "IPI" && record.ncm === ncm && typeof record.rate === "number");
   if (!records.length) return component("not_found", null, ["IPI não localizado na TIPI oficial para esta NCM."], [], { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
   const base = records.filter((record) => !record.exCode);
+  // Do not silently feed a rate outside the currently homologated calculation domain.
+  if (records.some(record => Number(record.rate) > 100)) return component("requires_input", null, ["TIPI contém alíquota superior a 100%; tratamento ainda não homologado no motor de cálculo."], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
   const exRecords = records.filter((record) => Boolean(record.exCode));
   const baseRates = uniqueRates(base);
   if (baseRates.length !== 1) return component("requires_input", null, ["A TIPI possui mais de um tratamento-base para esta NCM; nenhuma alíquota foi escolhida por ordem de linha."], base, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
@@ -185,6 +191,7 @@ function resolveIPI(snapshot: FederalOfficialSnapshot, ncm: string, input: Feder
       if (rates.length !== 1) return component("requires_input", null, [`O EX ${requestedEx} da TIPI possui tratamentos concorrentes.`], matched, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
       return component("resolved", rates[0], [], matched, { treatment: `TIPI_EX_${requestedEx}`, taxTreatment: matched[0].taxTreatment, legalBasis: matched[0].legalBasis ?? undefined, source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
     }
+    return component("requires_input", null, [`O EX ${requestedEx} não foi localizado na TIPI para esta NCM. Confirme o enquadramento.`], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
   }
 
   const materiallyDifferentEx = exRecords.filter((record) => record.rate !== baseRates[0] || record.taxTreatment !== base[0]?.taxTreatment);
