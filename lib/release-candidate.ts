@@ -34,6 +34,9 @@ export function getReleaseCandidateStatus() {
     p0BlockingIds: readiness.summary.p0BlockingIds,
     controlledBetaStatus: release.controlledBeta.status,
     unrestrictedCommercialStatus: release.unrestrictedCommercial.status,
+    commercialCertificationStatus: release.unrestrictedCommercial.certificationStatus,
+    commercialLaunchAuthorized: release.unrestrictedCommercial.commercialLaunchAuthorized,
+    commercialBlockers: release.unrestrictedCommercial.blockers,
     manualCommercialAuthorizationRequired: true,
     releaseScopeChangedByThisCandidate: false,
   };
