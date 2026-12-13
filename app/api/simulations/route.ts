@@ -35,10 +35,10 @@ type Authenticated = {
   user: { id: string };
 };
 
-async function persistCalculatedRecord(auth: Authenticated, name: string, input: unknown, result: unknown): Promise<NextResponse> {
-  const saved = await persistOfficialSimulation(auth.user.id, name, input, result);
+async function persistCalculatedRecord(auth: Authenticated, name: string, input: unknown, result: unknown, requestId: string | undefined, mode: "v2" | "sc" | "legacy"): Promise<NextResponse> {
+  const saved = await persistOfficialSimulation(auth.user.id, name, input, result, requestId, mode);
   if (saved.limited) return NextResponse.json({ error: "Você atingiu o limite de 3 simulações do plano FREE. Exclua uma simulação do histórico ou conheça o PRO." }, { status: 403 });
-  return NextResponse.json({ ...saved, persistence: "saved", result });
+  return NextResponse.json({ ...saved, persistence: "saved" });
 }
 
 export async function POST(req: Request) {
@@ -49,18 +49,23 @@ export async function POST(req: Request) {
     if ("error" in auth) return auth.error;
     const authenticated: Authenticated = { supabase: auth.supabase, user: { id: auth.user.id } };
 
+    const requestId = body.requestId;
+    if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))) {
+      return NextResponse.json({ error: "Identificador de salvamento inválido." }, { status: 400 });
+    }
+
     if (body.mode === "v2") {
       if (!body.input || !Array.isArray(body.input.items)) {
         return NextResponse.json({ error: "Contrato importafacil-simulation-v2 inválido." }, { status: 400 });
       }
-      return await persistCalculatedRecord(authenticated, name, body.input, executeOfficialSimulationV2(body.input));
+      return await persistCalculatedRecord(authenticated, name, body.input, executeOfficialSimulationV2(body.input), requestId, "v2");
     }
 
     if (body.mode === "sc") {
       if (!body.input) {
         return NextResponse.json({ error: "Dados da operação SC inválidos." }, { status: 400 });
       }
-      return await persistCalculatedRecord(authenticated, name, body.input, calculateUnifiedImportSimulation(normalizeSCRequest(body.input)));
+      return await persistCalculatedRecord(authenticated, name, body.input, calculateUnifiedImportSimulation(normalizeSCRequest(body.input)), requestId, "sc");
     }
 
     const input: SimulationInput = body.input;
@@ -69,10 +74,10 @@ export async function POST(req: Request) {
     }
 
     const result = calculate(input);
-    const response = await persistCalculatedRecord(authenticated, name, input, result);
+    const response = await persistCalculatedRecord(authenticated, name, input, result, requestId, "legacy");
     if (response.status >= 400) return response;
     const payload = await response.json();
-    return NextResponse.json({ ...payload, status: "calculated", result });
+    return NextResponse.json({ ...payload, status: "calculated" });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível processar a simulação.";
     const timeout = /tempo limite|timeout/i.test(message);
