@@ -25,6 +25,7 @@ async function authenticatedClient(req: Request) {
   const supabase = clientForToken(accessToken);
   if (!supabase) return { error: NextResponse.json({ error: "Autenticação do ambiente não está configurada." }, { status: 503 }) };
   const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
+  if (userError && (userError.name === "AuthRetryableFetchError" || (userError.status ?? 0) >= 500)) return { error: NextResponse.json({ error: "Serviço de autenticação temporariamente indisponível. Tente novamente." }, { status: 503 }) };
   if (userError || !userData.user) return { error: NextResponse.json({ error: "Sessão expirada. Faça login novamente." }, { status: 401 }) };
   return { supabase, user: userData.user };
 }
@@ -75,14 +76,14 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Não foi possível processar a simulação.";
     const timeout = /tempo limite|timeout/i.test(message);
-    return NextResponse.json({ error: timeout ? "O salvamento demorou mais que o esperado. Tente novamente." : message }, { status: timeout ? 504 : 400 });
+    return NextResponse.json({ error: timeout ? "O salvamento demorou mais que o esperado. Confira o histórico antes de repetir." : message }, { status: timeout ? 504 : 400 });
   }
 }
 
 export async function GET(req: Request) {
   try {
     const auth = await authenticatedClient(req);
-    if ("error" in auth) return NextResponse.json({ error: "Faça login para consultar suas simulações." }, { status: 401 });
+    if ("error" in auth) return auth.error;
 
     const parameters = new URL(req.url).searchParams;
     const offset = Number(parameters.get("offset") || 0);
