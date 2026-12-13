@@ -25,8 +25,10 @@ for (const field of [
 }
 
 const checkout = fs.readFileSync("app/api/checkout/route.ts", "utf8");
-assert.match(checkout, /select\("plan,stripe_customer_id"\)/);
+assert.match(checkout, /select\("plan,stripe_customer_id,subscription_status"\)/);
 assert.match(checkout, /Seu plano PRO já está ativo/);
+assert.match(checkout, /profileError \|\| !profile/);
+assert.match(checkout, /assinatura ativa ou pendente/);
 assert.match(checkout, /params\.set\("customer", existingCustomerId\)/);
 assert.match(checkout, /params\.set\("customer_email", email\)/);
 
