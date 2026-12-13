@@ -20,7 +20,9 @@ export function getReleaseScope() {
       notice: "O cálculo estadual automático está ativo apenas nas UFs listadas. Para UFs com escopo general_rate_only, aplica-se somente a regra geral de ICMS de importação; benefícios, reduções, isenções, ST, regimes especiais e alíquotas específicas permanecem fora do escopo inicial.",
     },
     unrestrictedCommercial: {
-      status: p0Clear && activation.status === "safe" && nationalCoverage ? "blocked_by_certification" as const : "blocked_by_state_scope" as const,
+      status: p0Clear && activation.status === "safe" && nationalCoverage ? "eligible_for_release_review" as const : "blocked_by_state_scope" as const,
+      certificationStatus: "blocked_by_certification" as const,
+      commercialLaunchAuthorized: false as const,
       blockers: ["federal_december_review_partial", "tax_regime_2027_not_homologated", "authenticated_production_e2e_not_certified", "real_user_pilot_not_completed"],
       activeUfs,
       missingUfCount: 27 - activeUfs.length,
