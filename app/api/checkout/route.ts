@@ -42,7 +42,11 @@ export async function POST(req: Request) {
       emit("failed", "profile_lookup");
       return NextResponse.json({ error: "Não foi possível confirmar sua conta. Tente novamente antes de iniciar o checkout." }, { status: 503 });
     }
-    if (["PRO", "BUSINESS"].includes(String(profile.plan || "FREE").toUpperCase()) || ["active","trialing","past_due","unpaid","incomplete","paused"].includes(String(profile.subscription_status || ""))) {
+    if (["PRO", "BUSINESS"].includes(String(profile.plan || "FREE").toUpperCase())) {
+      emit("rejected", "already_pro");
+      return NextResponse.json({ error: "Seu plano PRO já está ativo." }, { status: 409 });
+    }
+    if (["active","trialing","past_due","unpaid","incomplete","paused"].includes(String(profile.subscription_status || ""))) {
       emit("rejected", "already_pro");
       return NextResponse.json({ error: "Já existe uma assinatura ativa ou pendente para esta conta. Consulte a gestão de cobrança." }, { status: 409 });
     }
