@@ -169,7 +169,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     tracked(continuation?"SIMULAÇÃO DE IMPORTAÇÃO - CONTINUAÇÃO":"SIMULAÇÃO DE IMPORTAÇÃO",A4.width-margin,baseline+7,8.4,0.55,TEXT,true);
     tracked("PRÉ-ESTUDO TRIBUTÁRIO E FINANCEIRO",A4.width-margin,baseline-2,6.3,0.55,BLUE,true);
     rule(baseline-7,BLUE,1.65);
-    y=baseline-12;
+    y=baseline-(continuation?19:12);
   };
   const addPage = () => {
     page = pdf.addPage([A4.width, A4.height]);
@@ -192,10 +192,10 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   };
 
   const section = (title: string) => {
-    ensure(25);
+    ensure(32);
     tracked(title.toUpperCase(),margin,y-7,6.8,0.9,BLUE);
     rule(y-11,TEXT,0.8);
-    y-=15;
+    y-=22;
   };
 
   const keyValueRow = (label: string, value: string, boldValue = false, accent = false) => {
@@ -332,7 +332,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   rule(y-27,TEXT,0.9);
   y-=30;
 
-  ensure(49);
+  ensure(55);
   section("Principais valores");
   threeValueBand([
     { label: "Créditos recuperáveis", value: summary.recoverableTaxCreditsBrl == null ? "A validar" : money(summary.recoverableTaxCreditsBrl) },
@@ -394,7 +394,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Lucro estimado (antes dos tributos da venda)", money(summary.estimatedProfitBrl), true);
 
   {
-    ensure(80);
+    ensure(Math.min(155,32+items.length*58));
     section("Detalhamento tributário por mercadoria");
     items.forEach((row,index)=>{
       const cost=rowCosts[index],source=cost.source;
