@@ -1,0 +1,50 @@
+name: PDF visual audit December 2026
+on:
+  push:
+    branches: [audit/pdf-visual-dec2026]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Render existing synthetic regression fixture
+        run: |
+          mkdir -p /tmp/pdf-review
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('scripts/test-stage89-result-rates-save-pdf-v2.mjs')
+          s=p.read_text()
+          marker='assert.ok(pdfBytes.length > 3000);'
+          assert marker in s
+          p.write_text(s.replace(marker,marker+'\nfs.writeFileSync("/tmp/pdf-review/synthetic.pdf", pdfBytes);'))
+          PY
+          node --experimental-strip-types scripts/test-stage89-result-rates-save-pdf-v2.mjs
+          command -v pdftoppm || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          pdfinfo /tmp/pdf-review/synthetic.pdf
+          pdftotext -layout /tmp/pdf-review/synthetic.pdf /tmp/pdf-review/synthetic.txt
+          cat /tmp/pdf-review/synthetic.txt
+          pdftoppm -r 100 -png /tmp/pdf-review/synthetic.pdf /tmp/pdf-review/page
+          python - <<'PY'
+          from pathlib import Path
+          import base64,hashlib
+          for p in sorted(Path('/tmp/pdf-review').glob('page-*.png')):
+              data=p.read_bytes()
+              s=base64.b64encode(data).decode()
+              print('IMAGE_META',p.name,len(s),hashlib.sha256(data).hexdigest())
+              for i in range(0,len(s),2000):print('IMAGE_CHUNK',p.name,i,s[i:i+2000])
+              print('IMAGE_END',p.name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-pdf-visual-review
+          path: /tmp/pdf-review/
+          retention-days: 14
