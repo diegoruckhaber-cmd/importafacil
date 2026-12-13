@@ -15,10 +15,10 @@ assert.match(page, /sameRateLabel/);
 assert.match(page, /taxLineRatePct/);
 assert.match(page, /timeout\(5000/);
 assert.match(page, /cachedSupabaseAccessToken/);
-assert.match(page, /sb-fagjbhhmbpdsmoyjcood-auth-token/);
-assert.match(page, /timeout\(10000/);
+assert.match(page, /new URL\(supabaseUrl\)/);
+assert.match(page, /timeout\(25000/);
 assert.match(page, /response\.text\(\)/);
-assert.match(page, /Você pode tentar novamente sem recarregar a página/);
+assert.match(page, /Confira o histórico antes de repetir/);
 assert.doesNotMatch(exporter, / — /);
 
 const pdfBytes = await buildSimulationReportPdf({
@@ -103,4 +103,12 @@ assert.match(pdfSource, /FECHAMENTO DA OPERAÇÃO/);
 assert.match(pdfSource, /SIMULAÇÃO DE IMPORTAÇÃO/);
 assert.match(pdfSource, /Valor aduaneiro/);
 
+assert.match(pdfSource, /tableHeader/);
+assert.match(pdfSource, /legalTrace\.forEach/);
+assert.doesNotMatch(pdfSource, /legalTrace\.slice\(0, 24\)/);
+assert.match(pdfSource, /Preço-alvo\/un\./);
+assert.match(pdfSource, /Receita alvo/);
+assert.match(pdfSource, /Lucro estimado/);
+assert.match(pdfSource, /PIS-Importação: /);
+assert.match(pdfSource, /taxLinePct\(row\.calculation\?\.taxLines\?\.icms\) \?\?/);
 console.log("Stage 89 result rates, save timeout and detailed PDF regression passed.");
