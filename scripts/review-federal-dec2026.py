@@ -38,8 +38,13 @@ print("TIPI_TABLES",table_count,"TIPI_RECORDS",len(ipi),"UNRESOLVED",len(unresol
 print("IPI_ABOVE_100",[(x["ncm"],x["exCode"],x["rate"]) for x in ipi if x["rate"]>100])
 assert not unresolved, "Unresolved taxable TIPI rows; review blocked"
 for x in unresolved[:25]: print("TIPI_REVIEW",x)
+def normalized_ex(value):
+    raw=str(value or "").strip()
+    match=re.fullmatch(r"(?:Ex\s*)?(\d{1,3})",raw,re.I)
+    return match.group(1).zfill(3) if match else raw
+
 def key(x):
-    return (x["tax"],x.get("ncm",x.get("ncmPrefix")),x["kind"],x.get("exCode") or "",x.get("validFrom") or "",x.get("validTo") or "",str(x.get("quota") or ""),x.get("quotaUnit") or "",round(x["rate"],8) if isinstance(x.get("rate"),(float,int)) else None,x.get("taxTreatment") or "")
+    return (x["tax"],x.get("ncm",x.get("ncmPrefix")),x["kind"],normalized_ex(x.get("exCode")),x.get("validFrom") or "",x.get("validTo") or "",str(x.get("quota") or ""),x.get("quotaUnit") or "",round(x["rate"],8) if isinstance(x.get("rate"),(float,int)) else None,x.get("taxTreatment") or "")
 a=collections.Counter(map(key,old["records"])); b=collections.Counter(map(key,mdic+ipi))
 for tax in ["II","IPI"]:
     added=[(k,n) for k,n in (b-a).items() if k[0]==tax]
