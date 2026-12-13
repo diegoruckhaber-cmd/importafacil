@@ -14,15 +14,15 @@ const GREEN = rgb(0.04, 0.55, 0.38);
 const GREEN_SOFT = rgb(0.92, 0.98, 0.95);
 const AMBER_SOFT = rgb(1, 0.98, 0.90);
 
-const money = (value: unknown) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const money = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "A validar" : Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const usd = (value: unknown) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "USD" }).replace("US$", "USD");
 const pct = (value: unknown) => value == null ? "-" : Number(value || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%";
 const num = (value: unknown, digits = 2) => Number(value || 0).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 function taxLinePct(line: any) {
   if (!line) return null;
-  if (Number.isFinite(Number(line.displayRate))) return Number(line.displayRate);
-  if (Number.isFinite(Number(line.rate))) return Number(line.rate) * 100;
+  if (line.displayRate != null && Number.isFinite(Number(line.displayRate))) return Number(line.displayRate);
+  if (line.rate != null && Number.isFinite(Number(line.rate))) return Number(line.rate) * 100;
   return null;
 }
 
@@ -82,7 +82,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number) {
 function uniqueRateLabel(rows: any[], getter: (row: any) => number | null | undefined) {
   const values = rows
     .map(getter)
-    .filter((value): value is number => Number.isFinite(Number(value)))
+    .filter((value): value is number => value != null && Number.isFinite(Number(value)))
     .map((value) => Number(Number(value).toFixed(6)));
   const unique = [...new Set(values)];
   if (!unique.length) return "";
@@ -252,29 +252,33 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     { x: margin + 453, w: 50, label: "DEFESA" },
     { x: margin + 505, w: 28, label: "CUSTO/U." },
   ];
-  page.drawRectangle({ x: margin, y: y - 14, width: contentWidth, height: 15, color: SOFT });
-  cols.forEach((col) => page.drawText(col.label, { x: col.x, y: y - 9, size: 5.4, font: bold, color: MUTED }));
-  y -= 19;
+  const tableHeader = () => {
+    page.drawRectangle({ x: margin, y: y - 14, width: contentWidth, height: 15, color: SOFT });
+    cols.forEach((col) => page.drawText(col.label, { x: col.x, y: y - 9, size: 5.4, font: bold, color: MUTED }));
+    y -= 19;
+  };
+  ensure(47);
+  tableHeader();
 
   items.forEach((row, index) => {
-    ensure(28);
+    if (y - 45 < 42) { addPage(); tableHeader(); }
     const sourceItem = input.items?.find((item: any) => item.itemId === row.itemId) || input.items?.[index] || {};
     const application = row.creditAnalysis?.application || sourceItem.destination;
     const itemName = String(row.name || row.itemId || "-");
-    const nameLines = wrapText(itemName, regular, 6.5, 118).slice(0,2);
+    const nameLines = wrapText(itemName, bold, 6.2, 118);
     const origin = String(row.origin || sourceItem.origin || "-");
     const qty = Number(row.quantity ?? sourceItem.quantity ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
     const fobUnit = usd(sourceItem.fobUnit || 0).replace("USD ","USD ");
     const iiRate = pct(row.federal?.ii?.rate);
     const ipiRate = pct(row.federal?.ipi?.rate);
-    const icmsRate = pct(row.state?.icmsGeneralRate ?? row.calculation?.icmsNormalRate ?? taxLinePct(row.calculation?.taxLines?.icms));
+    const icmsRate = pct(taxLinePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate);
     const defense = defenseRateLabel(row);
     const costUnit = row.commercial?.breakEvenPricePerUnitBrl == null ? "-" : money(row.commercial.breakEvenPricePerUnitBrl).replace("R$ ","R$ ");
     const cells = [
       String(index + 1).padStart(2, "0"),
       nameLines[0] || "-",
       String(row.ncm || sourceItem.ncm || "-"),
-      origin.length > 10 ? origin.slice(0,10) : origin,
+      origin,
       qty,
       fobUnit,
       iiRate,
@@ -283,15 +287,26 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
       defense,
       costUnit,
     ];
-    cols.forEach((col, ci) => {
-      const value = cells[ci];
-      const font = ci === 1 ? bold : regular;
-      page.drawText(value, { x: col.x, y, size: ci >= 6 ? 5.6 : 6.2, font, color: TEXT });
-    });
-    if (nameLines[1]) page.drawText(nameLines[1], { x: cols[1].x, y: y - 8, size: 6.2, font: bold, color: TEXT });
     const sub = "Aplicação: " + labelApplication(application) + (row.federal?.mercosurEuPreference?.appliedPreference ? " | Mercosul-UE aplicado" : "");
-    page.drawText(sub, { x: cols[1].x, y: y - (nameLines[1] ? 16 : 9), size: 5.4, font: regular, color: MUTED });
-    y -= nameLines[1] ? 26 : 20;
+    const rowLines = cells.map((value, ci) => ci === 1 ? nameLines : wrapText(value, regular, ci >= 6 ? 5.6 : 6.2, cols[ci].w - 2));
+    const height = Math.max(...rowLines.map(lines => lines.length)) * 8 + 33;
+    if (y - height < 42) { addPage(); tableHeader(); }
+    cols.forEach((col, ci) => {
+      const font = ci === 1 ? bold : regular;
+      const baseSize = ci >= 6 ? 5.6 : 6.2;
+      rowLines[ci].forEach((value, li) => {
+        const width = font.widthOfTextAtSize(value, baseSize);
+        const size = width > col.w - 2 ? baseSize * (col.w - 2) / width : baseSize;
+        page.drawText(value, { x: col.x, y: y - li * 8, size, font, color: TEXT });
+      });
+    });
+    const detailY = y - Math.max(...rowLines.map(lines => lines.length)) * 8;
+    page.drawText(sub, { x: margin + 24, y: detailY, size: 5.4, font: regular, color: MUTED });
+    const pis = pct(taxLinePct(row.calculation?.taxLines?.pisImport));
+    const cofins = pct(taxLinePct(row.calculation?.taxLines?.cofinsImport));
+    page.drawText("PIS-Importação: " + pis + " | Cofins-Importação: " + cofins, { x: margin + 24, y: detailY - 8, size: 6.2, font: regular, color: TEXT });
+    page.drawText("Preço-alvo/un.: " + money(row.commercial?.targetSalePricePerUnitBrl), { x: margin + 24, y: detailY - 16, size: 6.2, font: regular, color: TEXT });
+    y -= height;
     page.drawLine({ start: { x: margin, y: y + 4 }, end: { x: A4.width - margin, y: y + 4 }, thickness: 0.45, color: LINE });
   });
   y -= 3;
@@ -316,10 +331,10 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("IPI (" + (uniqueRateLabel(items, (row) => row.federal?.ipi?.rate) || "por item") + ")", money(summary.ipiBrl), false);
   keyValueRow("PIS-Importação (" + (uniqueRateLabel(items, (row) => taxLinePct(row.calculation?.taxLines?.pisImport)) || "por item") + ")", money(summary.pisImportBrl), false);
   keyValueRow("Cofins-Importação (" + (uniqueRateLabel(items, (row) => taxLinePct(row.calculation?.taxLines?.cofinsImport)) || "por item") + ")", money(summary.cofinsImportBrl), false);
-  keyValueRow("ICMS-Importação (" + (uniqueRateLabel(items, (row) => row.state?.icmsGeneralRate ?? row.calculation?.icmsNormalRate ?? taxLinePct(row.calculation?.taxLines?.icms)) || "por item") + ")", money(summary.icmsImportBrl), false);
+  keyValueRow("ICMS-Importação (" + (uniqueRateLabel(items, (row) => taxLinePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate) || "por item") + ")", money(summary.icmsImportBrl), false);
   keyValueRow("Defesa comercial", money(summary.defenseCommercialBrl), false);
   const totalTaxes = Number(summary.iiBrl || 0) + Number(summary.ipiBrl || 0) + Number(summary.pisImportBrl || 0) + Number(summary.cofinsImportBrl || 0) + Number(summary.icmsImportBrl || 0) + Number(summary.defenseCommercialBrl || 0);
-  keyValueRow("Total de tributos e defesa comercial", money(totalTaxes), true, true);
+  keyValueRow("Total de tributos e defesa comercial", [summary.iiBrl, summary.ipiBrl, summary.pisImportBrl, summary.cofinsImportBrl, summary.icmsImportBrl, summary.defenseCommercialBrl].every(v => v != null && Number.isFinite(Number(v))) ? money(totalTaxes) : "A validar", true, true);
 
   page.drawText("DESPESAS E LOGÍSTICA", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   keyValueRow("Taxa Siscomex", money(summary.siscomexBrl), false);
@@ -327,7 +342,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Armazenagem", money(summary.storageBrl), false);
   keyValueRow("Outras despesas", money(summary.otherExpensesBrl), false);
   const totalExpenses = Number(summary.siscomexBrl || 0) + Number(summary.afrmmBrl || 0) + Number(summary.storageBrl || 0) + Number(summary.otherExpensesBrl || 0);
-  keyValueRow("Total de despesas e logística", money(totalExpenses), true, true);
+  keyValueRow("Total de despesas e logística", [summary.siscomexBrl, summary.afrmmBrl, summary.storageBrl, summary.otherExpensesBrl].every(v => v != null && Number.isFinite(Number(v))) ? money(totalExpenses) : "A validar", true, true);
 
   page.drawText("CRÉDITOS RECUPERÁVEIS ESTIMADOS", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
   keyValueRow("IPI", money(summary.ipiCreditBrl), false);
@@ -342,8 +357,10 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Desembolso bruto", money(summary.grossDisbursementBrl ?? summary.landedCostBrl), true, true);
   keyValueRow("Créditos recuperáveis", summary.recoverableTaxCreditsBrl == null ? "A validar" : money(summary.recoverableTaxCreditsBrl), true);
   keyValueRow("Custo econômico líquido", summary.economicNetCostBrl == null ? "A validar" : money(summary.economicNetCostBrl), true, true);
+  keyValueRow("Receita alvo", money(summary.targetRevenueBrl), true);
+  keyValueRow("Lucro estimado", money(summary.estimatedProfitBrl), true);
 
-  if (attention.length || legalTrace.length) {
+  {
     addPage();
     page.drawText("ImportaFácil", { x: margin, y, size: 16, font: bold, color: BLUE_DARK });
     const detailsTitle = "DETALHES E VALIDAÇÕES";
@@ -370,8 +387,8 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
 
     if (legalTrace.length) {
       section("Rastreabilidade técnica");
-      legalTrace.slice(0, 24).forEach((entry: any) => {
-        const line = [entry.itemId, entry.tax, entry.status, entry.legalBasis].filter(Boolean).join(" | ");
+      legalTrace.forEach((entry: any) => {
+        const line = [entry.itemId, entry.treatment ?? entry.tax, entry.status, entry.legalFoundation ?? entry.legalBasis, entry.source, entry.validFrom && `Vigente desde ${entry.validFrom}`, entry.validUntil && `Até ${entry.validUntil}`, entry.reason, entry.sourceUrl].filter(Boolean).join(" | ");
         text(line, margin, 6.5, MUTED, regular, contentWidth, 8.3);
         y -= 1;
       });
