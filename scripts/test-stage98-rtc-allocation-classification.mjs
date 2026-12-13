@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { allocateRTCImportComponents,estimateAllocatedStandardRTC2027 } from "../lib/rtc-import-allocation-2027.ts";
+import { lookupRTCClassification,resolveRTCStandardEvidence } from "../lib/rtc-duimp-classification.ts";
+const shared=totalCents=>({kind:"shared",totalCents});
+const individual=byItemCents=>({kind:"individualized",byItemCents});
+const input={items:[{itemId:"A",customsValueCents:100000,netWeightGrams:3000},{itemId:"B",customsValueCents:300000,netWeightGrams:1000}],components:{
+  ii:individual({A:10000,B:30000}),selectiveTax:shared(0),siscomex:shared(1001),afrmm:shared(1001),cideFuel:shared(0),antidumping:individual({A:0,B:2000}),countervailing:shared(0),safeguard:shared(0),otherQualifyingLevies:shared(101)
+}};
+const result=allocateRTCImportComponents(input);
+assert.equal(result[0].baseCents.afrmm,751);
+assert.equal(result[1].baseCents.afrmm,250);
+assert.equal(result[0].baseCents.siscomex,250);
+assert.equal(result[1].baseCents.siscomex,751);
+assert.equal(result[0].baseCents.otherQualifyingLevies,25);
+assert.equal(result[1].baseCents.otherQualifyingLevies,76);
+assert.equal(result[1].baseCents.antidumping,2000);
+assert.equal(result.reduce((sum,r)=>sum+r.baseCents.afrmm,0),1001);
+assert.throws(()=>allocateRTCImportComponents({...input,items:input.items.map(i=>({...i,netWeightGrams:0}))}),/Base de rateio nula/);
+assert.throws(()=>allocateRTCImportComponents({...input,components:{...input.components,ii:shared(100)}}),/individualização/);
+assert.throws(()=>allocateRTCImportComponents({...input,components:{...input.components,siscomex:undefined}}),/sem confirmação/);
+assert.throws(()=>allocateRTCImportComponents({...input,components:{...input.components,ii:individual({A:10000})}}),/incompleta/);
+assert.throws(()=>allocateRTCImportComponents({...input,items:[input.items[0],input.items[0]]}),/duplicado/);
+assert.equal(estimateAllocatedStandardRTC2027({...input,date:"2027-01-01",confirmedStandardItemIds:["A"]}).status,"blocked");
+const estimated=estimateAllocatedStandardRTC2027({...input,date:"2027-01-01",confirmedStandardItemIds:["A","B"]});
+assert.equal(estimated.status,"estimated_components_only");
+assert.equal(estimated.items.length,2);
+assert.equal(estimated.items[0].estimate.baseCents,111026);
+assert.equal(estimated.items[0].estimate.cbsCents,11547);
+assert.equal(lookupRTCClassification("2001").candidates[0],"000001");
+assert.deepEqual(lookupRTCClassification("2556").candidates,["550017","550024","550025"]);
+assert.equal(lookupRTCClassification("2556").status,"ambiguous");
+assert.equal(lookupRTCClassification("0908").candidates[0],"550009");
+assert.equal(lookupRTCClassification("908").status,"invalid");
+assert.equal(lookupRTCClassification("9999").status,"not_found");
+const evidence={foundation:"2001",eligibilityConfirmed:true,conflictingTreatments:false,ncm:"32081020"};
+assert.equal(resolveRTCStandardEvidence(evidence).status,"standard_component_confirmed");
+for(const patch of [{eligibilityConfirmed:false},{conflictingTreatments:true},{foundation:"2556"},{foundation:"1071"},{ncm:"3208"}])assert.equal(resolveRTCStandardEvidence({...evidence,...patch}).status,"requires_validation");
+console.log("Stage 98: RTC allocation, exact cents and DUIMP legal-foundation mapping passed.");
