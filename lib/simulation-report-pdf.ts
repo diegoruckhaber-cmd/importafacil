@@ -24,8 +24,8 @@ const GREEN = rgb(0.04, 0.55, 0.38);
 const GREEN_SOFT = rgb(0.92, 0.98, 0.95);
 const AMBER_SOFT = rgb(1, 0.98, 0.90);
 
-const money = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "A validar" : Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const usd = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "A validar" : Number(value).toLocaleString("pt-BR", { style: "currency", currency: "USD" }).replace("US$", "USD");
+const money = (value: unknown) => reportCurrency(value, "BRL");
+const usd = (value: unknown) => reportCurrency(value, "USD");
 const pct = (value: unknown) => value == null || !Number.isFinite(Number(value)) ? "-" : Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%";
 const num = (value: unknown, digits = 2) => value == null || !Number.isFinite(Number(value)) ? "A validar" : Number(value).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
@@ -353,7 +353,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   const totalFobUsd = exchange && exchange > 0 && reportNumber(summary.merchandiseBrl) !== null ? reportNumber(summary.merchandiseBrl)! / exchange : null;
   keyValueRow("Valor FOB (USD)", usd(totalFobUsd), true);
   keyValueRow("Frete internacional (USD)", usd(input.freight || 0), true);
-  keyValueRow("CFR (USD)", totalFobUsd != null && reportNumber(input.freight) != null ? usd(totalFobUsd + reportNumber(input.freight)!) : "A validar", true);
+  keyValueRow("FOB + frete (USD)", totalFobUsd != null && reportNumber(input.freight) != null ? usd(totalFobUsd + reportNumber(input.freight)!) : "A validar", true);
   keyValueRow("Seguro internacional", money(summary.insuranceBrl), false);
   if (summary.customsValueBrl != null) keyValueRow("Valor aduaneiro", money(summary.customsValueBrl), true, true);
 
@@ -390,8 +390,9 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
 
   ensure(28);
   page.drawText("FECHAMENTO DA OPERAÇÃO", { x: margin, y, size: 6.4, font: bold, color: BLUE_DARK }); y -= 11;
-  const totalWeight = (input.items || []).reduce((sum: number, item: any) => sum + Number(item.weightKg || 0), 0);
-  keyValueRow("Peso líquido total", Number(totalWeight).toLocaleString("pt-BR",{maximumFractionDigits:2}) + " kg", false);
+  const weights = (input.items || []).map((item:any)=>reportNumber(item.weightKg));
+  const totalWeight = weights.length && weights.every((weight:number|null)=>weight!==null) ? weights.reduce((sum:number,weight:number)=>sum+weight,0) : null;
+  keyValueRow("Peso líquido total", totalWeight===null?"A validar":num(totalWeight)+" kg", false);
   keyValueRow("Desembolso bruto", money(summary.grossDisbursementBrl ?? summary.landedCostBrl), true, true);
   keyValueRow("Créditos recuperáveis", summary.recoverableTaxCreditsBrl == null ? "A validar" : money(summary.recoverableTaxCreditsBrl), true);
   keyValueRow("Custo econômico líquido", summary.economicNetCostBrl == null ? "A validar" : money(summary.economicNetCostBrl), true, true);
