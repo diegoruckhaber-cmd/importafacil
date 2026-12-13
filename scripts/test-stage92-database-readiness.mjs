@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { checkDatabaseReadiness } from "../lib/database-readiness.ts";
+const config = {url:"https://example.supabase.co",key:"sb_secret_mock_only_for_testing"};
+let called=0;
+assert.equal(await checkDatabaseReadiness(async (url, opts) => {
+  called++;
+  assert.equal(url.pathname,"/rest/v1/simulations");
+  assert.equal(url.searchParams.get("select"),"id");
+  assert.equal(url.searchParams.get("limit"),"1");
+  assert.equal(opts.method,"HEAD");
+  assert.equal(opts.redirect,"error");
+  assert.equal(opts.cache,"no-store");
+  assert.ok(opts.signal);
+  return new Response(null,{status:200});
+},config),true);
+assert.equal(called,1);
+for(const status of [401,403,500,503]) assert.equal(await checkDatabaseReadiness(async()=>new Response(null,{status}),config),false);
+assert.equal(await checkDatabaseReadiness(async()=>{throw new Error("timeout")},config),false);
+assert.equal(await checkDatabaseReadiness(async()=>{throw new Error("must not fetch")},{url:"",key:""}),false);
+console.log("Stage 92: bounded, data-free database readiness probe passed.");
