@@ -69,4 +69,12 @@ for tax in ["II","IPI"]:
 patch={"publicationStatus":"candidate_only","mdicDate":"2026-12-10","tipiRelease":"novembro/2026",
        "changes":[{"tax":k[0],"code":k[1],"previous":old_by[k],"candidate":new_by[k]} for k in affected]}
 Path("/tmp/review/affected-records.json").write_text(json.dumps(patch,ensure_ascii=False,indent=2),encoding="utf8")
+# Export a compact, deterministic candidate to the read-only workflow log.
+# This contains only public tariff data, never user records or secrets.
+import hashlib
+compact=json.dumps(patch,ensure_ascii=True,separators=(",",":"))
+print("PATCH_SHA256",hashlib.sha256(compact.encode("ascii")).hexdigest())
+for offset in range(0,len(compact),2000):
+    print("PATCH_CHUNK",offset,json.dumps(compact[offset:offset+2000]))
+print("PATCH_END",len(compact))
 print("REVIEW_REQUIRED: no automatic publication")
