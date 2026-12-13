@@ -435,7 +435,9 @@ export function runImportSimulationV2(input: SimulationV2Input) {
   const normalizedIssues = uniqueIssues(issues);
   const targetRevenueBrl = resultItems.reduce((sum, item) => sum + item.commercial.targetRevenueBrl, 0);
   const landedCostBrl = Number(core.calculation?.totalLandedCostIncludingDefense ?? 0);
-  const estimatedProfitBrl = targetRevenueBrl - landedCostBrl;
+  // Consolidate the same cost basis used to form each target selling price.
+  // Items with unresolved credits continue to use their provisional gross cost.
+  const estimatedProfitBrl = resultItems.reduce((sum, item) => sum + item.commercial.estimatedProfitBrl, 0);
   const totalMerchandiseBrl = core.items.reduce((sum, item) => sum + Number(item.merchandiseValueBrl ?? 0), 0);
   const freightBrl = Number(core.operation?.freightUsd ?? input.freight ?? 0) * Number(core.operation?.exchange ?? input.exchange ?? 0);
   const insuranceBrl = Number(core.operation?.insuranceUsd ?? input.insurance ?? 0) * Number(core.operation?.exchange ?? input.exchange ?? 0);
