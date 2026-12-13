@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createHash } from "node:crypto";
+import { applyDecemberFederalReview, loadFederalOfficialSnapshot, resolveFederalTaxesFromSnapshot } from "../lib/federal-tax-resolution.ts";
+const raw=fs.readFileSync("data/federal/review-delta-2026-12-10.json");
+assert.equal(createHash("sha256").update(raw).digest("hex"),"7cebfa95d0053896b628f26371678837a43da3629eb199681aa7d1596847a6fa");
+const delta=JSON.parse(raw);
+assert.equal(delta.changes.length,158);
+assert.equal(delta.changes.filter(c=>c.tax==="II").length,117);
+assert.equal(delta.changes.filter(c=>c.tax==="IPI").length,41);
+const snapshot=loadFederalOfficialSnapshot();
+const input={ncm:"29161230",date:"2026-12-13",ipiBaseConfirmed:true};
+const resolve=(i)=>resolveFederalTaxesFromSnapshot(i,applyDecemberFederalReview(i,snapshot));
+assert.equal(resolve(input).iiRate,20);
+assert.equal(resolve(input).snapshot.mdicPublished,"2026-12-10");
+assert.equal(applyDecemberFederalReview({...input,date:"2026-12-09"},snapshot),snapshot);
+assert.equal(applyDecemberFederalReview({...input,date:"2027-01-01"},snapshot),snapshot);
+assert.equal(resolve({...input,ncm:"87032310",ipiExCode:"001"}).ipi.status,"requires_input");
+assert.equal(resolve({...input,ncm:"87032310"}).ipiRate,null);
+assert.equal(resolve({...input,ncm:"24022000"}).ipi.status,"requires_input");
+for (const ncm of ["28273998","29299021","29299022","29299029","30024993"]) assert.equal(resolve({...input,ncm}).ipi.status,"not_found");
+for (const change of delta.changes) {
+  const i={...input,ncm:change.code};
+  const scoped=applyDecemberFederalReview(i,snapshot);
+  assert.notEqual(scoped,snapshot);
+  const records=scoped.records.filter(r=>r.tax===change.tax&&r.ncm===change.code);
+  assert.equal(records.length,change.candidate.length);
+  if(change.tax==="IPI") assert.notEqual(resolve(i).ipi.status,"resolved");
+}
+assert.equal(applyDecemberFederalReview({...input,ncm:"29051300"},snapshot),snapshot);
+console.log("Stage 94: December source delta integrity, date scope and conservative IPI gate passed.");
