@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveCofinsImport2026 } from "./federal-2026-import-rules.ts";
 import { resolveFederalII2026 } from "./federal-ii-2026-rules.ts";
 import { resolveImportContributionRates } from "./import-contribution-rates.ts";
+import decemberDelta from "../data/federal/review-delta-2026-12-10.json" with { type: "json" };
 
 export type FederalResolutionStatus = "resolved" | "requires_input" | "not_found";
 export type FederalSnapshotRecord = {
@@ -24,6 +25,7 @@ export type FederalSnapshotRecord = {
   row?: number;
   taxTreatment?: "RATE" | "NT";
   scopeCondition?: string;
+  manualReviewRequired?: string;
 };
 export type FederalOfficialSnapshot = {
   schemaVersion: number;
@@ -176,6 +178,8 @@ function resolveII(snapshot: FederalOfficialSnapshot, ncm: string, date: string,
 function resolveIPI(snapshot: FederalOfficialSnapshot, ncm: string, input: FederalTaxResolutionInput): FederalResolvedComponent {
   const records = snapshot.records.filter((record) => record.tax === "IPI" && record.ncm === ncm && typeof record.rate === "number");
   if (!records.length) return component("not_found", null, ["IPI não localizado na TIPI oficial para esta NCM."], [], { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
+  const pending = records.find(record => record.manualReviewRequired);
+  if (pending) return component("requires_input", null, [pending.manualReviewRequired!], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
   const base = records.filter((record) => !record.exCode);
   // Do not silently feed a rate outside the currently homologated calculation domain.
   if (records.some(record => Number(record.rate) > 100)) return component("requires_input", null, ["TIPI contém alíquota superior a 100%; tratamento ainda não homologado no motor de cálculo."], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
@@ -258,5 +262,48 @@ export function resolveFederalTaxes(input: FederalTaxResolutionInput): FederalTa
     const empty: FederalOfficialSnapshot = { schemaVersion: 4, publicationStatus: "manual", sources: {}, records: [] };
     return resolveFederalTaxesFromSnapshot(input, empty);
   }
-  return resolveFederalTaxesFromSnapshot(input, loadFederalOfficialSnapshot());
+  const snapshot = loadFederalOfficialSnapshot();
+  return resolveFederalTaxesFromSnapshot(input, process.env.FEDERAL_SNAPSHOT_PATH ? snapshot : applyDecemberFederalReview(input, snapshot));
+}
+
+/** December source reconciliation is scoped to affected NCMs and the remaining
+ *  2026 observation window; it does not certify historical rates or 2027.
+ *  No old saved simulation or original snapshot is modified.
+ */
+export function applyDecemberFederalReview(input: FederalTaxResolutionInput, snapshot: FederalOfficialSnapshot): FederalOfficialSnapshot {
+  const ncm = normalizeNcm(input.ncm);
+  const date = String(input.date);
+  if (!/^2026-12-(?:1[0-9]|2[0-9]|3[01])$/.test(date)) return snapshot;
+  const delta = decemberDelta as unknown as { changes: { tax: "II" | "IPI"; code: string; candidate: FederalSnapshotRecord[] }[] };
+  const changes = delta.changes.filter(change => change.code === ncm);
+  if (!changes.length) return snapshot;
+  const changedTaxes = new Set(changes.map(change => change.tax));
+  const records = snapshot.records.filter(record => !(record.ncm === ncm && changedTaxes.has(record.tax)));
+  for (const change of changes) {
+    for (const record of change.candidate) {
+      if (change.tax === "II") {
+        records.push(record);
+        continue;
+      }
+      // The consolidated TIPI contains base rates, but cannot establish all
+      // product-specific complementary notes. Keep changed IPI entries visible
+      // for review without treating their base rate as a final tax rate.
+      records.push({
+        ...record,
+        legalBasis: "TIPI consolidada pela RFB até novembro/2026 — Decreto nº 11.158/2022 e alterações",
+        manualReviewRequired: "IPI: registro alterado na TIPI de novembro/2026; validar vigência e notas complementares antes do cálculo oficial.",
+      });
+    }
+  }
+  return {
+    ...snapshot,
+    publicationStatus: "december-partial-review",
+    records,
+    sources: {
+      ...snapshot.sources,
+      ...(changedTaxes.has("II") ? { mdic: { ...snapshot.sources.mdic, published: "2026-12-10" } } : {}),
+      // November is a publication month, not an invented day of issue.
+      ...(changedTaxes.has("IPI") ? { rfbTipi: { ...snapshot.sources.rfbTipi, updated: "2026-11" } } : {}),
+    },
+  };
 }
