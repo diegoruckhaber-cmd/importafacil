@@ -1,0 +1,46 @@
+name: Executive PDF visual review
+on:
+  push:
+    branches: [feat/pdf-executive-cost-matrix]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Render actual engine and synthetic pagination fixtures
+        run: |
+          mkdir -p /tmp/pdf-review
+          PDF_VISUAL_FIXTURE_PATH=/tmp/pdf-review/real-engine.pdf node --experimental-strip-types scripts/test-stage96-commercial-profit-pdf.mjs
+          PDF_MATRIX_FIXTURE_PATH=/tmp/pdf-review/six-items.pdf PDF_MATRIX_LARGE_PATH=/tmp/pdf-review/42-items.pdf node --experimental-strip-types scripts/test-stage102-executive-cost-matrix-pdf.mjs
+          command -v pdftoppm || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          for name in real-engine six-items 42-items; do
+            pdfinfo /tmp/pdf-review/$name.pdf | grep -E 'Pages:|Page size:'
+            pdftotext -layout /tmp/pdf-review/$name.pdf /tmp/pdf-review/$name.txt
+          done
+          cat /tmp/pdf-review/real-engine.txt
+          cat /tmp/pdf-review/six-items.txt
+          pdftoppm -r 110 -png /tmp/pdf-review/real-engine.pdf /tmp/pdf-review/engine-page
+          pdftoppm -f 1 -l 1 -r 110 -png /tmp/pdf-review/six-items.pdf /tmp/pdf-review/matrix-page
+          python - <<'PY'
+          from pathlib import Path
+          import base64
+          for p in sorted(Path('/tmp/pdf-review').glob('*-page-*.png')):
+              s=base64.b64encode(p.read_bytes()).decode()
+              print('IMAGE_META',p.name,len(s))
+              for i in range(0,len(s),2000):print('IMAGE_CHUNK',p.name,i,s[i:i+2000])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: importafacil-executive-pdf-examples
+          path: /tmp/pdf-review/
+          retention-days: 14
