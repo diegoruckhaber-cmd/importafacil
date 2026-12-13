@@ -46,12 +46,12 @@ def normalize_prefix(value: Any) -> str | None:
     return raw if PREFIX_RE.fullmatch(raw) and len(raw) < 8 else None
 
 
-def parse_rate(value: Any) -> float | None:
+def parse_rate(value: Any, *, maximum: float = 100) -> float | None:
     if value is None or value == "":
         return None
     if isinstance(value, (int, float)):
         rate = float(value)
-        return rate if 0 <= rate <= 100 else None
+        return rate if 0 <= rate <= maximum else None
     raw = text(value).replace("%", "").replace(" ", "")
     if not raw or norm(raw) in {"nt", "naotributado"}:
         return None
@@ -61,7 +61,7 @@ def parse_rate(value: Any) -> float | None:
         rate = float(raw)
     except ValueError:
         return None
-    return rate if 0 <= rate <= 100 else None
+    return rate if 0 <= rate <= maximum else None
 
 
 def parse_date(value: Any) -> str | None:
@@ -92,7 +92,8 @@ def clean_ex(value: Any) -> str | None:
         return None
     if isinstance(value, (int, float)) and float(value).is_integer():
         return str(int(value)).zfill(3)
-    return raw.zfill(3) if raw.isdigit() and len(raw) < 3 else raw
+    match = re.fullmatch(r"(?:Ex\s*)?(\d{1,3})", raw, flags=re.IGNORECASE)
+    return match.group(1).zfill(3) if match else raw
 
 
 def quota_value(value: Any) -> float | str | None:
@@ -146,6 +147,8 @@ def mdic_kind(sheet: str) -> str:
         return "DCC"
     if sheet.startswith("Anexo X "):
         return "ACE14_AUTOMOTIVE"
+    if sheet.startswith("Anexo XI "):
+        return "LETEC_PLUS"
     return "UNKNOWN"
 
 
@@ -157,6 +160,8 @@ def parse_mdic(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     for sheet in workbook.worksheets:
         rows = list(sheet.iter_rows(values_only=True))
         kind = mdic_kind(sheet.title)
+        if kind == "UNKNOWN":
+            raise SystemExit(f"MDIC sheet {sheet.title!r}: unknown annex requires review")
         header_info = find_header(rows)
         sheets_meta.append({"name": sheet.title, "kind": kind, "rows": len(rows), "columns": sheet.max_column})
         if header_info is None:
@@ -272,7 +277,7 @@ def parse_tipi(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             if not current_ncm:
                 continue
             raw_rate = value(row, rate_idx)
-            rate = parse_rate(raw_rate)
+            rate = parse_rate(raw_rate, maximum=1000)
             treatment = "NT" if norm(raw_rate) in {"nt", "naotributado"} else "RATE"
             if treatment == "NT":
                 rate = 0.0
@@ -341,8 +346,8 @@ def main() -> None:
         },
         "precedence": {
             "iiBase": ["BRAZIL_APPLIED", "TEC"],
-            "iiTemporaryOverrides": ["SUPPLY_SHORTAGE", "LETEC", "LEBIT_BK", "WTO_CONCESSION", "DCC", "ACE14_AUTOMOTIVE"],
-            "rule": "Active Annexes IV, V, VI, VIII, IX and X prevail over Annexes I and II while their temporary tariff treatment is in force. Conditions such as Ex and quota must be satisfied before automatic application.",
+            "iiTemporaryOverrides": ["SUPPLY_SHORTAGE", "LETEC", "LEBIT_BK", "WTO_CONCESSION", "DCC", "ACE14_AUTOMOTIVE", "LETEC_PLUS"],
+            "rule": "Active Annexes IV, V, VI, VIII, IX, X and XI prevail over Annexes I and II while their temporary tariff treatment is in force. Conditions such as Ex and quota must be satisfied before automatic application.",
         },
         "records": records,
         "notes": [
