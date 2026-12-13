@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import DefenseCommercialExporterSelector from "../components/DefenseCommercialExporterSelector";
 import NcmAutocomplete from "../components/NcmAutocomplete";
 import CountryAutocomplete from "../components/CountryAutocomplete";
-import { supabase } from "../../lib/supabase";
+import { supabase, supabaseUrl } from "../../lib/supabase";
 import { BRAZILIAN_UFS } from "../../lib/state-jurisdiction-registry";
 import { SIMULATOR_FIELD_GUIDANCE as HELP } from "../../lib/simulator-field-guidance";
 import MobileBottomNav from "../components/MobileBottomNav";
@@ -57,16 +57,16 @@ const localDate = () => {
   return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 };
 const today = localDate();
-const money = (value: number) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const pct = (value: number) => `${Number(value || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+const money = (value: number) => value == null || !Number.isFinite(Number(value)) ? "A validar" : Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pct = (value: number) => value == null || !Number.isFinite(Number(value)) ? "-" : `${Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 const taxLineRatePct = (line: any) => {
   if (!line) return null;
-  if (Number.isFinite(Number(line.displayRate))) return Number(line.displayRate);
-  if (Number.isFinite(Number(line.rate))) return Number(line.rate) * 100;
+  if (line.displayRate != null && Number.isFinite(Number(line.displayRate))) return Number(line.displayRate);
+  if (line.rate != null && Number.isFinite(Number(line.rate))) return Number(line.rate) * 100;
   return null;
 };
 const sameRateLabel = (rows: any[], getter: (row: any) => number | null | undefined) => {
-  const values = rows.map(getter).filter((value): value is number => Number.isFinite(Number(value))).map((value) => Number(Number(value).toFixed(6)));
+  const values = rows.map(getter).filter((value): value is number => value != null && Number.isFinite(Number(value))).map((value) => Number(Number(value).toFixed(6)));
   const unique = [...new Set(values)];
   if (!unique.length) return "";
   if (unique.length === 1) return `(${pct(unique[0])})`;
@@ -139,10 +139,12 @@ const tri = (value: TriState) => value === "yes" ? true : value === "no" ? false
 const cachedSupabaseAccessToken = () => {
   if (typeof window === "undefined") return "";
   try {
-    const raw = window.localStorage.getItem("sb-fagjbhhmbpdsmoyjcood-auth-token");
+    const raw = window.localStorage.getItem(`sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`);
     if (!raw) return "";
     const parsed = JSON.parse(raw);
-    return String(parsed?.access_token || parsed?.session?.access_token || parsed?.currentSession?.access_token || "");
+    const session = parsed?.session || parsed?.currentSession || parsed;
+    if (!session?.expires_at || Number(session.expires_at) <= Date.now() / 1000 + 60) return "";
+    return String(session.access_token || "");
   } catch {
     return "";
   }
@@ -358,7 +360,7 @@ export default function SimulationV2Page() {
 
       const { response, data } = await Promise.race([
         request,
-        timeout(10000, "O salvamento ultrapassou 10 segundos e foi interrompido. Tente novamente."),
+        timeout(25000, "O salvamento ultrapassou 25 segundos. Confira o histórico antes de repetir."),
       ]);
       if (timeoutId != null) { window.clearTimeout(timeoutId); timeoutId = null; }
 
@@ -371,7 +373,7 @@ export default function SimulationV2Page() {
     } catch (error) {
       const aborted = controller.signal.aborted;
       setSaveMessage(aborted
-        ? "O salvamento demorou mais que o esperado e foi interrompido. Você pode tentar novamente sem recarregar a página."
+        ? "O salvamento demorou mais que o esperado. Confira o histórico antes de repetir para evitar duplicidade."
         : error instanceof Error ? error.message : "Não foi possível salvar.");
     } finally {
       if (timeoutId != null) window.clearTimeout(timeoutId);
@@ -800,7 +802,7 @@ export default function SimulationV2Page() {
                 <div><span>IPI <em>{sameRateLabel(result.items, (row) => row.federal?.ipi?.rate)}</em></span><strong>{money(result.summary.ipiBrl)}</strong></div>
                 <div><span>PIS-Importação <em>{sameRateLabel(result.items, (row) => taxLineRatePct(row.calculation?.taxLines?.pisImport))}</em></span><strong>{money(result.summary.pisImportBrl)}</strong></div>
                 <div><span>Cofins-Importação <em>{sameRateLabel(result.items, (row) => taxLineRatePct(row.calculation?.taxLines?.cofinsImport))}</em></span><strong>{money(result.summary.cofinsImportBrl)}</strong></div>
-                <div><span>ICMS-Importação <em>{sameRateLabel(result.items, (row) => row.state?.icmsGeneralRate ?? row.calculation?.icmsNormalRate ?? taxLineRatePct(row.calculation?.taxLines?.icms))}</em></span><strong>{money(result.summary.icmsImportBrl)}</strong></div>
+                <div><span>ICMS-Importação <em>{sameRateLabel(result.items, (row) => taxLineRatePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate)}</em></span><strong>{money(result.summary.icmsImportBrl)}</strong></div>
                 <div><span>AFRMM</span><strong>{money(result.summary.afrmmBrl)}</strong></div>
                 <div><span>Taxa Siscomex</span><strong>{money(result.summary.siscomexBrl)}</strong></div>
                 <div><span>Armazenagem</span><strong>{money(result.summary.storageBrl)}</strong></div>
@@ -857,7 +859,7 @@ export default function SimulationV2Page() {
                           <td>{pct(row.federal?.ipi?.rate)}</td>
                           <td>{taxLineRatePct(row.calculation?.taxLines?.pisImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.pisImport)!)}</td>
                           <td>{taxLineRatePct(row.calculation?.taxLines?.cofinsImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.cofinsImport)!)}</td>
-                          <td>{pct(row.state?.icmsGeneralRate ?? row.calculation?.icmsNormalRate ?? taxLineRatePct(row.calculation?.taxLines?.icms))}</td>
+                          <td>{pct(taxLineRatePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate)}</td>
                           <td>{row.federal?.defenseCommercial?.rate == null ? "-" : `${Number(row.federal.defenseCommercial.rate).toLocaleString("pt-BR",{maximumFractionDigits:2})}${row.federal.defenseCommercial.unit === "AD_VALOREM" ? "%" : " " + String(row.federal.defenseCommercial.unit || "")}`}</td>
                           <td>{money(row.commercial?.breakEvenPricePerUnitBrl)}</td>
                           <td><strong>{money(row.commercial?.targetSalePricePerUnitBrl)}</strong><small className="itemStatus">Margem {pct(row.commercial?.targetMarginPercent)}</small></td>
