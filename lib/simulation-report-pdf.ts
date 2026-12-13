@@ -388,7 +388,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     if (legalTrace.length) {
       section("Rastreabilidade técnica");
       legalTrace.forEach((entry: any) => {
-        const line = [entry.itemId, entry.tax, entry.status, entry.legalBasis].filter(Boolean).join(" | ");
+        const line = [entry.itemId, entry.treatment ?? entry.tax, entry.status, entry.legalFoundation ?? entry.legalBasis, entry.source, entry.validFrom && `Vigente desde ${entry.validFrom}`, entry.validUntil && `Até ${entry.validUntil}`, entry.reason, entry.sourceUrl].filter(Boolean).join(" | ");
         text(line, margin, 6.5, MUTED, regular, contentWidth, 8.3);
         y -= 1;
       });
