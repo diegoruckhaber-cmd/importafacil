@@ -15,7 +15,7 @@ const exp=Math.floor(Date.now()/1000)+3600;
 const part=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
 const token=part({alg:"HS256",typ:"JWT"})+"."+part({sub:user.id,role:"authenticated",aud:"authenticated",exp,iat:exp-3600})+".synthetic";
 const session={access_token:token,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:exp,user};
-let plan="FREE", saved=[], attempts=[], simulatedFailure=true, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
+let plan="FREE", saved=[], attempts=[], simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
 const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,DELETE"},body:JSON.stringify(data)});
 await context.route("**/*",async route=>{
  const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
@@ -27,6 +27,8 @@ await context.route("**/*",async route=>{
   if(p==="/auth/v1/logout")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*"}});
   if(p==="/rest/v1/profiles")return json(route,{plan});
   if(p==="/rest/v1/simulations"){
+   if(method==="HEAD")return route.fulfill({status:200,headers:{"access-control-allow-origin":"*","access-control-expose-headers":"content-range","content-range":"*/"+saved.filter(s=>s.server_execution!=null).length}});
+   if(historyFailure)return json(route,{message:"History temporarily unavailable"},503);
    const id=u.searchParams.get("id");
    return json(route,id?saved.find(s=>"eq."+s.id===id)??null:saved);
   }
@@ -99,8 +101,25 @@ try{
  assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);assert.equal(saved.length,1);
  await visible(page.getByText("Custo econômico líquido",{exact:true}));
  console.log("BROWSER PASS real calculation, PDF download, retry key, saved detail (mock persistence)");
+ // A real FREE account can have three older snapshots and one official record.
+ for(let i=1;i<=3;i++)saved.push({id:"legacy-"+i,name:"Legado "+i,input:{quantity:1},result:{total:100},created_at:"2026-08-09T00:00:00Z",server_execution:null});
  await page.goto(base+"/dashboard");
  await visible(page.getByText("Auditoria E2E sintética",{exact:true}));
+ await visible(page.getByText("1/3",{exact:true}));
+ await visible(page.getByText("Legado 3",{exact:true}));
+ assert.equal(await page.getByText(/Você atingiu o limite de 3 simulações oficiais/).count(),0);
+ historyFailure=true;
+ await page.goto(base+"/dashboard");
+ await visible(page.getByText("Histórico temporariamente indisponível.",{exact:true}));
+ historyFailure=false;
+ await click("Tentar novamente");
+ await visible(page.getByText("Auditoria E2E sintética",{exact:true}));
+ saved.push(...[2,3].map(i=>({...saved[0],id:"official-"+i,name:"Oficial "+i})));
+ await page.goto(base+"/dashboard");
+ await visible(page.getByText("3/3",{exact:true}));
+ await visible(page.getByText(/Você atingiu o limite de 3 simulações oficiais/));
+ saved=saved.filter(s=>!s.id.startsWith("official-"));
+ console.log("BROWSER PASS real-quota presentation with legacy records and recoverable history error (mock persistence)");
  await page.goto(base+"/comparar");
  await visible(page.getByText("RECURSO PRO",{exact:true}));
  await page.goto(base+"/relatorio?id="+saved[0].id);
