@@ -5,6 +5,7 @@ import { supabase } from "../../../lib/supabase";
 import { savedSimulationKind, simulationStatusLabel, simulationProvenanceLabel, type SavedSimulationRecord } from "../../../lib/simulation-record";
 import MobileBottomNav from "../../components/MobileBottomNav";
 import { savedMoneyLabel as br, savedRateLabel as pct, savedGrossLabel } from "../../../lib/saved-value-format";
+import { canDuplicateSimulation } from "../../../lib/simulation-v2-draft";
 
 const labels:Record<string,string>={quantity:"Quantidade",fobUsd:"FOB unitário (US$)",fx:"Câmbio (R$/US$)",freightUsd:"Frete internacional (US$)",insuranceUsd:"Seguro internacional (US$)",otherBrl:"Outras despesas (R$)",ii:"II (%)",ipi:"IPI (%)",pis:"PIS (%)",cofins:"COFINS (%)",icms:"ICMS (%)",margin:"Margem desejada (%)"};
 
@@ -30,7 +31,7 @@ export default function SimulationDetail(){
  },[params.id]);
  if(loading)return <main className="productLoading">Carregando simulação...</main>;if(error||!sim)return <main className="productContentPage"><div className="productLocked"><h1>Simulação não encontrada</h1><p>{error||"Esta simulação pode ter sido removida."}</p><a href="/dashboard" className="accountBack">← Voltar ao painel</a></div></main>;
  const kind=savedSimulationKind(sim);
- return <main className="productContentPage"><div className="productContentShell"><div className="productPageTop"><a href="/dashboard" className="accountBack">← Meu painel</a><div className="productPageActions">{kind==="v2"&&<a href={`/relatorio?id=${sim.id}`} className="secondaryBtn">Relatório</a>}<button onClick={()=>window.print()} className="secondaryBtn">Imprimir / Salvar PDF</button></div></div><article className="productArticle"><small className="productEyebrow">IMPORTAFÁCIL · SIMULAÇÃO</small><h1 className="productPageTitle">{sim.name||"Simulação de importação"}</h1><p className="productMeta">Criada em {new Date(sim.created_at).toLocaleString("pt-BR")}</p><p>{simulationProvenanceLabel(sim)}</p>{kind==="v2"?<V2Result sim={sim}/>:kind==="sc"?<SCResult sim={sim}/>:<LegacyResult sim={sim}/>}</article></div><MobileBottomNav active="history" /></main>;
+ return <main className="productContentPage"><div className="productContentShell"><div className="productPageTop"><a href="/dashboard" className="accountBack">← Meu painel</a><div className="productPageActions">{kind==="v2"&&canDuplicateSimulation(sim)&&<a href={`/simulacao-v2?from=${encodeURIComponent(sim.id)}`} className="primaryBtn">Duplicar e editar</a>}{kind==="v2"&&<a href={`/relatorio?id=${sim.id}`} className="secondaryBtn">Relatório</a>}<button onClick={()=>window.print()} className="secondaryBtn">Imprimir / Salvar PDF</button></div></div><article className="productArticle"><small className="productEyebrow">IMPORTAFÁCIL · SIMULAÇÃO</small><h1 className="productPageTitle">{sim.name||"Simulação de importação"}</h1><p className="productMeta">Criada em {new Date(sim.created_at).toLocaleString("pt-BR")}</p><p>{simulationProvenanceLabel(sim)}</p>{kind==="v2"?<V2Result sim={sim}/>:kind==="sc"?<SCResult sim={sim}/>:<LegacyResult sim={sim}/>}</article></div><MobileBottomNav active="history" /></main>;
 }
 
 function V2Result({sim}:{sim:SavedSimulationRecord}){

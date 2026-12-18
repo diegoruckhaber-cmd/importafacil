@@ -15,7 +15,7 @@ const exp=Math.floor(Date.now()/1000)+3600;
 const part=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
 const token=part({alg:"HS256",typ:"JWT"})+"."+part({sub:user.id,role:"authenticated",aud:"authenticated",exp,iat:exp-3600})+".synthetic";
 const session={access_token:token,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:exp,user};
-let plan="FREE", saved=[], attempts=[], simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
+let plan="FREE", saved=[], attempts=[], ownerFilters=[], saveKeys=new Map(), simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
 const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,DELETE"},body:JSON.stringify(data)});
 await context.route("**/*",async route=>{
  const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
@@ -30,6 +30,7 @@ await context.route("**/*",async route=>{
    if(method==="HEAD")return route.fulfill({status:200,headers:{"access-control-allow-origin":"*","access-control-expose-headers":"content-range","content-range":"*/"+saved.filter(s=>s.server_execution!=null).length}});
    if(historyFailure)return json(route,{message:"History temporarily unavailable"},503);
    const id=u.searchParams.get("id");
+   if(id&&u.searchParams.has("user_id"))ownerFilters.push(u.searchParams.get("user_id"));
    return json(route,id?saved.find(s=>"eq."+s.id===id)??null:saved);
   }
   return json(route,{},404);
@@ -41,9 +42,13 @@ await context.route("**/*",async route=>{
   const body=route.request().postDataJSON(); attempts.push(body.requestId);
   assert.equal(route.request().headers().authorization,"Bearer "+token);
   assert.ok(latestCalculation?.summary);
-  if(!saved.length)saved.push({id:"b9231fc4-0448-4db7-8d80-87b17f01d92c",name:body.name,input:body.input,result:latestCalculation,created_at:"2026-12-13T00:00:00Z",server_execution:{id:"fixture",source:"official_server"}});
+  if(!saveKeys.has(body.requestId)){
+   const record={id:saved.length?"3f390e43-a4c1-4a93-9a2d-5d01666bbf39":"b9231fc4-0448-4db7-8d80-87b17f01d92c",name:body.name,input:body.input,result:latestCalculation,created_at:"2026-12-13T00:00:00Z",server_execution:{id:"fixture",source:"official_server"}};
+   saved.push(record);saveKeys.set(body.requestId,record);
+  }
   if(simulatedFailure){simulatedFailure=false;return route.abort();}
-  return json(route,{id:saved[0].id,persistence:"saved",result:saved[0].result});
+  const record=saveKeys.get(body.requestId);
+  return json(route,{id:record.id,persistence:"saved",result:record.result});
  }
  if(p==="/api/checkout"){checkoutCalls++;return json(route,{url:base+"/fixture-checkout"});}
  if(p==="/api/billing-portal"){portalCalls++;return json(route,{url:base+"/fixture-portal"});}
@@ -101,6 +106,36 @@ try{
  assert.equal(attempts.length,2);assert.equal(attempts[0],attempts[1]);assert.equal(saved.length,1);
  await visible(page.getByText("Custo econômico líquido",{exact:true}));
  console.log("BROWSER PASS real calculation, PDF download, retry key, saved detail (mock persistence)");
+ const original=structuredClone(saved[0]);
+ await page.getByRole("link",{name:"Duplicar e editar",exact:true}).click();
+ await visible(page.getByText("Cópia editável carregada",{exact:true}));
+ assert.equal(ownerFilters.at(-1),"eq."+user.id);
+ assert.equal(await field("Nome do pré-estudo","input").inputValue(),original.name+" - cópia");
+ assert.equal(await page.locator('input[type="date"]').inputValue(),original.input.date);
+ assert.equal(await field("Regime tributário da empresa","select").inputValue(),original.input.companyTaxRegime);
+ assert.equal(await field("Peso líquido kg","input").inputValue(),String(original.input.items[0].weightKg));
+ assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
+ assert.equal(saved.length,1);
+ await click("Calcular importação");
+ await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
+ assert.equal(latestCalculation.summary.landedCostBrl,original.result.summary.landedCostBrl);
+ await field("Quantidade","input").fill(String(original.input.items[0].quantity*2));
+ await field("Quantidade","input").blur();
+ assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
+ await click("Calcular importação");
+ await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
+ assert.notEqual(latestCalculation.summary.landedCostBrl,original.result.summary.landedCostBrl);
+ await click("Salvar no histórico");
+ await page.waitForURL("**/simulacao/3f390e43-a4c1-4a93-9a2d-5d01666bbf39",{timeout:20000});
+ assert.equal(saved.length,2);
+ assert.notEqual(attempts[2],attempts[0]);
+ assert.deepEqual(saved[0],original);
+ assert.equal(saved[1].input.items[0].quantity,original.input.items[0].quantity*2);
+ await page.goto(base+"/simulacao-v2?from=5d51a5fb-58f4-4d0d-b1dd-670f4c309a1c");
+ await visible(page.getByRole("heading",{name:"Não foi possível duplicar a simulação."}));
+ assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
+ saved=saved.filter(record=>record.id===original.id);
+ console.log("BROWSER PASS authenticated copy, unchanged recalculation, edited recalculation, new save ID, immutable original and unavailable source (mock persistence)");
  // A real FREE account can have three older snapshots and one official record.
  for(let i=1;i<=3;i++)saved.push({id:"legacy-"+i,name:"Legado "+i,input:{quantity:1},result:{total:100},created_at:"2026-08-09T00:00:00Z",server_execution:null});
  await page.goto(base+"/dashboard");
