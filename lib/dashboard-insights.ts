@@ -63,3 +63,20 @@ export function filterDashboardRecords(
     return haystack.includes(query);
   });
 }
+
+/** The production save RPC counts non-null server_execution, not old snapshots. */
+export const FREE_OFFICIAL_LIMIT = 3;
+export function dashboardFreeHistory(records: SavedSimulationRecord[]) {
+  let official = 0;
+  let legacy = 0;
+  // Preserve the original history order; legacy previews never displace official snapshots.
+  return records.filter(record => record.server_execution != null
+    ? ++official <= FREE_OFFICIAL_LIMIT
+    : ++legacy <= FREE_OFFICIAL_LIMIT);
+}
+export function dashboardOfficialCount(records: SavedSimulationRecord[], exactCount: number | null, completePage: boolean): number | null {
+  if (exactCount != null && Number.isSafeInteger(exactCount) && exactCount >= 0) return exactCount;
+  const loaded = records.filter(record => record.server_execution != null).length;
+  // A truncated page cannot certify how many slots are left.
+  return completePage ? loaded : null;
+}
