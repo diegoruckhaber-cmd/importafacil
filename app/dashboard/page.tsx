@@ -4,6 +4,9 @@ import type { CSSProperties } from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
   buildDashboardInsights,
+  dashboardFreeHistory,
+  dashboardOfficialCount,
+  FREE_OFFICIAL_LIMIT,
   filterDashboardRecords,
   type DashboardStatusFilter,
 } from "../../lib/dashboard-insights";
@@ -41,24 +44,45 @@ export default function Dashboard() {
   const [currentPeriodEnd, setCurrentPeriodEnd] = useState<string | null>(null);
   const [items, setItems] = useState<SavedSimulationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const [officialCount, setOfficialCount] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [accountId, setAccountId] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<DashboardStatusFilter>("all");
 
   useEffect(() => {
-    (async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+    let active = true;
+    const controller = new AbortController();
+    const deadline = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(new Error("A consulta excedeu o tempo limite. Tente novamente.")), { once: true });
+    });
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    setLoading(true);
+    setLoadError("");
+    setOfficialCount(null);
+    setItems([]);
+    setHasMore(false);
+    async function loadHistory() {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new Error("Não foi possível validar sua sessão. Tente novamente.");
+      if (!active || controller.signal.aborted) return;
       const user = session?.user;
       if (!user || !session?.access_token) {
         location.href = "/auth";
         return;
       }
       setEmail(user.email || "");
+      setAccountId(user.id);
 
-      const [subscriptionResponse, simulationsResponse] = await Promise.all([
+      const [subscriptionResponse, simulationsResponse, quotaResponse] = await Promise.all([
         fetch("/api/subscription", {
           headers: { Authorization: "Bearer " + session.access_token },
           cache: "no-store",
+          signal: controller.signal,
         }),
         supabase
           .from("simulations")
@@ -66,8 +90,16 @@ export default function Dashboard() {
           .eq("user_id", user.id)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
-          .limit(100),
+          .limit(100)
+          .abortSignal(controller.signal),
+        supabase.from("simulations")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .not("server_execution", "is", null)
+          .abortSignal(controller.signal),
       ]);
+      if (!active || controller.signal.aborted) return;
+      if (simulationsResponse.error) throw new Error("Não foi possível consultar o histórico. Tente novamente.");
 
       let resolvedPlan = "FREE";
       let resolvedStatus = "none";
@@ -75,18 +107,22 @@ export default function Dashboard() {
         const subscription = await subscriptionResponse.json();
         resolvedPlan = String(subscription.plan || "FREE").toUpperCase();
         resolvedStatus = String(subscription.status || "none");
-        setPlan(resolvedPlan);
-        setSubscriptionStatus(resolvedStatus);
+        if (!active || controller.signal.aborted) return;
         setCurrentPeriodEnd(subscription.currentPeriodEnd || null);
       } else {
-        const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
-        if (profile?.plan) {
-          resolvedPlan = String(profile.plan).toUpperCase();
-          setPlan(resolvedPlan);
-        }
+        const { data: profile, error: profileError } = await supabase.from("profiles").select("plan")
+          .eq("id", user.id).abortSignal(controller.signal).maybeSingle();
+        if (profileError || !profile?.plan) throw new Error("Não foi possível consultar seu plano. Tente novamente.");
+        resolvedPlan = String(profile.plan).toUpperCase();
       }
+      if (!active || controller.signal.aborted) return;
+      setPlan(resolvedPlan);
+      setSubscriptionStatus(resolvedStatus);
 
-      setItems((simulationsResponse.data || []) as SavedSimulationRecord[]);
+      const records = (simulationsResponse.data || []) as SavedSimulationRecord[];
+      setItems(records);
+      setHasMore(records.length === 100);
+      setOfficialCount(dashboardOfficialCount(records, quotaResponse.error ? null : quotaResponse.count, records.length < 100));
       const params = new URLSearchParams(window.location.search);
       if (params.get("checkout") === "success") {
         const confirmed = resolvedPlan === "PRO" && ["active", "trialing"].includes(resolvedStatus);
@@ -97,17 +133,24 @@ export default function Dashboard() {
       if (params.get("checkout") === "cancelled") {
         setNotice("Checkout cancelado. Nenhuma alteração foi feita na sua conta.");
       }
-      setLoading(false);
-    })();
-  }, []);
+    }
+    Promise.race([loadHistory(), deadline]).catch((error) => {
+      if (active) setLoadError(controller.signal.aborted
+        ? "A consulta excedeu o tempo limite. Tente novamente."
+        : error instanceof Error ? error.message : "Não foi possível carregar seu histórico.");
+    }).finally(() => {
+      clearTimeout(timer);
+      if (active) setLoading(false);
+    });
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [reloadKey]);
 
-  const [hasMore, setHasMore] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   async function loadMore() {
     setLoadingMore(true);
     try {
       const { data, error } = await supabase.from("simulations").select("id,name,input,result,created_at,server_execution")
-        .order("created_at", { ascending: false }).order("id", { ascending: false }).range(items.length, items.length + 99);
+        .eq("user_id", accountId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(items.length, items.length + 99)
+        .abortSignal(AbortSignal.timeout(12000));
       if (error) throw error;
       setItems(current => [...current, ...(data || [])].filter((x, i, all) => all.findIndex(y => y.id === x.id) === i));
       setHasMore((data || []).length === 100);
@@ -120,8 +163,8 @@ export default function Dashboard() {
     location.href = "/";
   }
 
-  const isFree = plan.toUpperCase() === "FREE";
-  const planVisible = isFree ? items.slice(0, 3) : items;
+  const isFree = !["PRO", "BUSINESS"].includes(plan.toUpperCase());
+  const planVisible = isFree ? dashboardFreeHistory(items) : items;
   const insights = useMemo(() => buildDashboardInsights(planVisible), [planVisible]);
   const shown = useMemo(
     () => filterDashboardRecords(planVisible, { query, status: statusFilter }),
@@ -130,7 +173,7 @@ export default function Dashboard() {
   const periodLabel = currentPeriodEnd ? new Date(currentPeriodEnd).toLocaleDateString("pt-BR") : null;
   const accountLabel = email;
   const historyText = isFree
-    ? "Seu plano gratuito inclui até 3 simulações salvas."
+    ? "Seu plano gratuito inclui até 3 simulações oficiais salvas. Registros legados não consomem esse limite."
     : "Histórico completo das suas simulações." + (periodLabel ? " Período atual até " + periodLabel + "." : "");
 
   return (
@@ -168,10 +211,10 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {!loading && (
+        {!loading && !loadError && (
           <div style={metricGrid}>
-            <Metric label="Simulações visíveis" value={String(insights.totalSaved)} detail={isFree ? "limite FREE: 3" : "simulações carregadas"} />
-            <Metric label="Simulação" value={String(insights.v2Count)} detail="resultados oficiais salvos" />
+            <Metric label="Simulações visíveis" value={String(insights.totalSaved)} detail="inclui registros antigos exibidos" />
+            <Metric label="Simulações oficiais" value={officialCount === null ? "—" : isFree ? `${officialCount}/${FREE_OFFICIAL_LIMIT}` : String(officialCount)} detail={officialCount === null ? "cota não confirmada" : isFree ? "limite FREE; legados não contam" : "resultados oficiais salvos"} />
             <Metric label="Pontos de atenção" value={String(insights.attentionCount)} detail="alerta, validação ou bloqueio" />
             <Metric label="Último custo salvo" value={insights.latestId ? br(insights.latestCostBrl) : "—"} detail="resultado salvo, sem novo cálculo" />
           </div>
@@ -202,6 +245,12 @@ export default function Dashboard() {
 
         {loading ? (
           <div className="dashboardLoading" role="status" aria-live="polite"><span aria-hidden="true" />Carregando suas simulações...</div>
+        ) : loadError ? (
+          <div style={empty} role="alert">
+            <h2>Histórico temporariamente indisponível.</h2>
+            <p>{loadError}</p>
+            <button onClick={() => setReloadKey(key => key + 1)} style={secondaryButton}>Tentar novamente</button>
+          </div>
         ) : planVisible.length === 0 ? (
           <div style={empty}>
             <h2>Seu histórico está vazio.</h2>
@@ -245,12 +294,12 @@ export default function Dashboard() {
           </div>
         )}
 
-        {isFree && items.length >= 3 && (
+        {!loading && !loadError && isFree && officialCount !== null && officialCount >= FREE_OFFICIAL_LIMIT && (
           <div style={{ marginTop: 18, padding: 18, borderRadius: 14, background: "#fff7df", border: "1px solid #ead9a3" }}>
-            Você atingiu o limite de 3 simulações salvas no plano FREE. <a href="/upgrade" style={{ fontWeight: 800, color: "#315fe2" }}>Assinar PRO</a> libera o histórico completo, comparação e relatórios.
+            Você atingiu o limite de 3 simulações oficiais salvas no plano FREE. <a href="/upgrade" style={{ fontWeight: 800, color: "#315fe2" }}>Assinar PRO</a> libera o histórico completo, comparação e relatórios.
           </div>
         )}
-        {!isFree && hasMore && <button disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Carregando..." : "Carregar mais simulações"}</button>}
+        {!loading && !loadError && !isFree && hasMore && <button disabled={loadingMore} onClick={loadMore}>{loadingMore ? "Carregando..." : "Carregar mais simulações"}</button>}
       </section>
       <MobileBottomNav active="history" />
     </main>
