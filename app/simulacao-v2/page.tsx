@@ -13,43 +13,10 @@ import { isEuropeanUnionOrigin } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
 import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelector";
 import { downloadSimulationReportPdf } from "../../lib/simulation-report-pdf";
+import { restoreSimulationDraft, isSimulationRecordId, type Item, type TTD, type Destination, type CompanyRegime, type TriState } from "../../lib/simulation-v2-draft";
+import type { SavedSimulationRecord } from "../../lib/simulation-record";
 
-type TTD = "409" | "410" | "77" | "none";
-type Destination = "commercial_resale" | "industrialization" | "use_consumption";
-type CompanyRegime = "" | "lucro-real" | "lucro-presumido" | "simples-nacional";
-type TriState = "" | "yes" | "no";
 type Status = "calculated" | "alert" | "requires_input" | "blocked" | "unsupported";
-
-type Item = {
-  id: string;
-  name: string;
-  ncm: string;
-  origin: string;
-  quantity: number;
-  fobUnit: number;
-  weightKg: number;
-  volumeM3: number;
-  icms: number;
-  exporter: string;
-  iiExCode: string;
-  ipiExCode: string;
-  ipiBaseConfirmed: boolean;
-  iiQuotaConfirmed: TriState;
-  aeronauticalEligible: TriState;
-  mercosurEuPreferenceRequested: TriState;
-  mercosurEuOriginProofConfirmed: TriState;
-  mercosurEuPreferentialIiRate: number;
-  mercosurEuQuotaRequired: TriState;
-  mercosurEuQuotaAvailable: TriState;
-  ttd: TTD;
-  destination: Destination;
-  validConcession: boolean;
-  importEntryInSC: boolean;
-  industrializationInSC: boolean;
-  sameNcmPositionAfterFractionation: boolean;
-  decree2128Prohibited: boolean;
-  targetMarginPercent: number;
-};
 
 const localDate = () => {
   const now = new Date();
@@ -177,6 +144,72 @@ export default function SimulationV2Page() {
   const [message, setMessage] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
   const [validationIssues, setValidationIssues] = useState<string[]>([]);
+  const [copyState, setCopyState] = useState<"checking" | "loading" | "ready" | "error">("checking");
+  const [copyError, setCopyError] = useState("");
+  const [copiedFrom, setCopiedFrom] = useState<string | null>(null);
+  const [copyAttempt, setCopyAttempt] = useState(0);
+  const calculationController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const sourceId = new URLSearchParams(window.location.search).get("from");
+    if (sourceId === null) { setCopyState("ready"); return; }
+    if (!isSimulationRecordId(sourceId)) {
+      setCopyError("Identificador de simulação inválido.");
+      setCopyState("error");
+      return;
+    }
+    setCopyState("loading");
+    setCopyError("");
+    let active = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    const deadline = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(new Error("A consulta excedeu o tempo limite. Tente novamente.")), { once: true }));
+    async function load() {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (!active || controller.signal.aborted) return;
+      if (authError || !user) throw new Error("Entre na sua conta para duplicar uma simulação salva.");
+      const { data, error } = await supabase.from("simulations")
+        .select("id,name,input,result,created_at,server_execution")
+        .eq("id", sourceId).eq("user_id", user.id)
+        .abortSignal(controller.signal).maybeSingle();
+      if (!active || controller.signal.aborted) return;
+      if (error) throw new Error("Não foi possível consultar a simulação. Tente novamente.");
+      if (!data) throw new Error("Simulação não encontrada ou não disponível para esta conta.");
+      const draft = restoreSimulationDraft(data as SavedSimulationRecord);
+      setName(draft.name);
+      setDate(draft.date);
+      setDestinationUf(draft.destinationUf);
+      setExchange(draft.exchange);
+      setFreight(draft.freight);
+      setInsurance(draft.insurance);
+      setStorage(draft.storage);
+      setOtherBrl(draft.otherBrl);
+      setTransportMode(draft.transportMode);
+      setDeclarationType(draft.declarationType);
+      setMargin(draft.margin);
+      setCompanyTaxRegime(draft.companyTaxRegime);
+      setIcmsTaxpayer(draft.icmsTaxpayer);
+      setItems(draft.items);
+      next.current = draft.nextItemNumber;
+      // A copy always starts without results or a pending save. Only explicit save creates a new snapshot.
+      setResult(null);
+      setMessage("");
+      setSaveMessage("");
+      setValidationIssues([]);
+      pendingSave.current = null;
+      setCopiedFrom(sourceId);
+      setCopyState("ready");
+    }
+    Promise.race([load(), deadline]).catch(error => {
+      if (active) {
+        setCopyError(error instanceof Error ? error.message : "Não foi possível duplicar a simulação.");
+        setCopyState("error");
+      }
+    }).finally(() => clearTimeout(timeout));
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, [copyAttempt]);
+
+  useEffect(() => () => { calculationController.current?.abort(); calculationController.current = null; }, []);
 
   const isSC = destinationUf === "SC";
   const merchandise = useMemo(
@@ -185,6 +218,9 @@ export default function SimulationV2Page() {
   );
 
   const invalidate = () => {
+    calculationController.current?.abort();
+    calculationController.current = null;
+    setLoading(false);
     setResult(null);
     setMessage("");
     setSaveMessage("");
@@ -300,21 +336,31 @@ export default function SimulationV2Page() {
       return;
     }
 
+    const controller = new AbortController();
+    calculationController.current?.abort();
+    calculationController.current = controller;
+    const calculationTimeout = setTimeout(() => controller.abort(), 20000);
     setLoading(true);
     try {
       const response = await fetch("/api/simulation-v2", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload()),
+        signal: controller.signal,
       });
       const data = await response.json();
+      if (calculationController.current !== controller) return;
       if (!response.ok) throw new Error(data.error || "Não foi possível calcular.");
       setResult(data);
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível calcular.");
+      if (calculationController.current === controller) setMessage(controller.signal.aborted ? "O cálculo excedeu o tempo limite. Tente novamente." : error instanceof Error ? error.message : "Não foi possível calcular.");
     } finally {
-      setLoading(false);
+      clearTimeout(calculationTimeout);
+      if (calculationController.current === controller) {
+        calculationController.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -416,6 +462,9 @@ export default function SimulationV2Page() {
   const status = (result?.status || "calculated") as Status;
   const resultStyle = statusStyle[status];
 
+  if (copyState === "checking" || copyState === "loading") return <main className="productLoading" role="status">Carregando premissas da simulação...</main>;
+  if (copyState === "error") return <main className="productContentPage"><div className="productLocked" role="alert"><h1>Não foi possível duplicar a simulação.</h1><p>{copyError}</p><div className="productPageActions"><button type="button" className="secondaryBtn" onClick={() => setCopyAttempt(current => current + 1)}>Tentar novamente</button><a className="secondaryBtn" href="/dashboard">Voltar ao painel</a><a className="primaryBtn" href="/simulacao-v2">Iniciar nova simulação</a></div></div></main>;
+
   return (
     <main className="simulatorPage">
       <div className="simulatorTopbar">
@@ -456,6 +505,10 @@ export default function SimulationV2Page() {
       </section>
 
       <div className="wrap simulatorWorkspace">
+
+      {copiedFrom && <div role="status" style={{ background: "#eef4ff", border: "1px solid #c8d7ff", color: "#0b1530", borderRadius: 14, padding: 16, marginBottom: 18 }}>
+        <b>Cópia editável carregada</b><p style={{ marginBottom: 8 }}>As premissas e a data originais foram copiadas. Revise os dados e tratamentos fiscais, recalcule e salve como um novo estudo. O registro original permanece intacto.</p><a href={`/simulacao/${copiedFrom}`} style={{ color: "#2b65f7", fontWeight: 700 }}>Ver estudo original</a>
+      </div>}
 
       <aside className="simulatorGuide" aria-label="Como preencher a simulação">
         <div>
