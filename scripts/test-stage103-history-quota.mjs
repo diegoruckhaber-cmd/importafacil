@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { dashboardFreeHistory, dashboardOfficialCount, FREE_OFFICIAL_LIMIT } from "../lib/dashboard-insights.ts";
+const make=(id,official)=>({id,name:id,input:{},result:{total:1},created_at:"2026-12-18T00:00:00Z",server_execution:official?{source:"official_server",id,executedAt:"",deploymentCommit:""}:null});
+const official=make("official",true);
+const legacy=[1,2,3,4].map(n=>make("legacy"+n,false));
+const mixed=[...legacy.slice(0,3),official,legacy[3]];
+assert.equal(FREE_OFFICIAL_LIMIT,3);
+assert.equal(dashboardOfficialCount(mixed,1,true),1);
+assert.equal(dashboardOfficialCount(mixed,null,true),1);
+assert.equal(dashboardOfficialCount(mixed,null,false),null);
+assert.equal(dashboardOfficialCount(mixed,8,false),8);
+assert.deepEqual(dashboardFreeHistory(mixed).map(x=>x.id),["legacy1","legacy2","legacy3","official"]);
+const many=[...legacy,...[1,2,3,4].map(n=>make("verified"+n,true))];
+assert.equal(dashboardFreeHistory(many).filter(x=>x.server_execution!=null).length,3);
+assert.equal(dashboardOfficialCount(many,null,true),4);
+console.log("Stage 103: legacy history never consumes official quota; exact count and incomplete-page fallback safe.");
