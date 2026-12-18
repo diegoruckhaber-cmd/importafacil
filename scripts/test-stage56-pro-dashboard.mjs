@@ -27,6 +27,8 @@ assert.match(page,/Último custo salvo/);
 assert.match(page,/Status da simulação/);
 assert.match(page,/Relatório mais recente/);
 assert.match(page,/Nenhum tributo é recalculado/);
-assert.match(page,/items\.slice\(0, 3\)/);
+assert.match(page, /dashboardFreeHistory\(items\)/);
+assert.match(page, /dashboardOfficialCount\(records,/);
+assert.match(page, /officialCount\s*>=\s*FREE_OFFICIAL_LIMIT/);
 
 console.log("Stage 56 PRO dashboard regression passed.");
