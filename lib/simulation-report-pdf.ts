@@ -12,16 +12,16 @@ export function reportCurrency(value: unknown, currency: "BRL" | "USD", digits =
 }
 
 const A4 = { width: 595.28, height: 841.89 };
-const BLUE = rgb(0.059, 0.561, 0.490); // Reference report teal accent.
-const BLUE_DARK = rgb(0.106, 0.153, 0.200);
-const BLUE_SOFT = rgb(0.94, 0.97, 1);
-const TEXT = rgb(0.106, 0.153, 0.200);
-const MUTED = rgb(0.459, 0.525, 0.573);
-const BORDER = rgb(0.69, 0.74, 0.76);
-const LINE = rgb(0.80, 0.84, 0.86);
-const SOFT = rgb(0.957, 0.965, 0.969);
-const GREEN = rgb(0.043, 0.463, 0.408);
-const GREEN_SOFT = rgb(0.906, 0.957, 0.949);
+const BLUE = rgb(0.1686, 0.3961, 0.9686);
+const BLUE_DARK = rgb(0.0431, 0.0824, 0.1882);
+const BLUE_SOFT = rgb(0.9333, 0.9569, 1.0000);
+const TEXT = rgb(0.0824, 0.1255, 0.2000);
+const MUTED = rgb(0.4000, 0.4392, 0.5216);
+const BORDER = rgb(0.8157, 0.8353, 0.8667);
+const LINE = rgb(0.8941, 0.9059, 0.9255);
+const SOFT = rgb(0.9686, 0.9725, 0.9843);
+const TOTAL_BLUE = rgb(0.1922, 0.3725, 0.8863);
+const TOTAL_SOFT = rgb(0.9333, 0.9569, 1.0000);
 const AMBER_SOFT = rgb(0.99, 0.97, 0.92);
 
 const money = (value: unknown) => reportCurrency(value, "BRL");
@@ -204,7 +204,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     page.drawText(label,{x:margin,y:y-7.5,size:7.24,font,color:TEXT});
     const size=accent?7.7:7.24;
     const width=bold.widthOfTextAtSize(value,size);
-    page.drawText(value,{x:A4.width-margin-width,y:y-7.5,size,font:bold,color:accent?GREEN:TEXT});
+    page.drawText(value,{x:A4.width-margin-width,y:y-7.5,size,font:bold,color:accent?TOTAL_BLUE:TEXT});
     rule(y-10,accent?TEXT:LINE,accent?0.7:0.4);
     y-=10.7;
   };
@@ -214,11 +214,11 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     const width=contentWidth/3;
     values.forEach((entry,index)=>{
       const x=margin+index*width;
-      page.drawRectangle({x,y:y-26,width,height:26,color:entry.accent?GREEN_SOFT:SOFT,borderColor:BORDER,borderWidth:0.55});
+      page.drawRectangle({x,y:y-26,width,height:26,color:entry.accent?TOTAL_SOFT:SOFT,borderColor:BORDER,borderWidth:0.55});
       if(index===0)page.drawRectangle({x,y:y-26,width:1.8,height:26,color:BLUE});
-      tracked(entry.label.toUpperCase(),x+7,y-8,5.6,0.35,entry.accent?GREEN:MUTED);
+      tracked(entry.label.toUpperCase(),x+7,y-8,5.6,0.35,entry.accent?TOTAL_BLUE:MUTED);
       const size=Math.min(9.7,9.7*(width-14)/Math.max(1,bold.widthOfTextAtSize(entry.value,9.7)));
-      page.drawText(entry.value,{x:x+7,y:y-20,size,font:bold,color:entry.accent?GREEN:TEXT});
+      page.drawText(entry.value,{x:x+7,y:y-20,size,font:bold,color:entry.accent?TOTAL_BLUE:TEXT});
     });
     y-=30;
   };
@@ -294,7 +294,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   const rowCosts = items.map(rowCost);
   ensure(55);tableHeader();
   const drawCost = (value:number|null, colIndex:number, baseline:number, unit=false, accent=false) => {
-    const col=cols[colIndex], color=accent?GREEN:TEXT;
+    const col=cols[colIndex], color=accent?TOTAL_BLUE:TEXT;
     fit(reportCurrency(value,"BRL",unit?4:2),col.x+2,baseline,col.w-4,unit?regular:bold,7.24,true,color);
     fit(reportCurrency(toUsd(value),"USD",unit?4:2),col.x+2,baseline-8.5,col.w-4,unit?regular:bold,7.0,true,color);
   };
@@ -323,8 +323,8 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     page.drawLine({start:{x:margin,y},end:{x:A4.width-margin,y},thickness:0.45,color:LINE});
   });
   if(y-29<72){addPage();tableHeader();}
-  page.drawRectangle({x:margin,y:y-27,width:contentWidth,height:27,color:GREEN_SOFT});
-  fit("TOTAL GERAL",margin+2,y-10,150,bold,8,false,GREEN);
+  page.drawRectangle({x:margin,y:y-27,width:contentWidth,height:27,color:TOTAL_SOFT});
+  fit("TOTAL GERAL",margin+2,y-10,150,bold,8,false,TOTAL_BLUE);
   // Quantities may use different commercial units. No mixed-unit grand total.
   fit("-",cols[3].x+2,y-10,cols[3].w-4,regular,7,true);
   drawCost(reportNumber(summary.grossDisbursementBrl??summary.landedCostBrl),5,y-10,false,true);
