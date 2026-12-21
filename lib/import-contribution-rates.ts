@@ -1,4 +1,4 @@
-import {isAutomotiveIpiNcm} from "./automotive-ipi-2026.ts";
+import {isReviewedAutomotiveContribution} from "./automotive-contributions-2026.ts";
 
 export type ImportContributionResolution = {
   pisImportRate: number;
@@ -21,11 +21,11 @@ export function resolveImportContributionRates(ncm: string): ImportContributionR
 
   // Stage 109: eight reviewed complete vehicles from positions 87.03/87.04.
   // Art. 8 §3; none of these eight are listed in §21 for the COFINS surcharge.
-  if (isAutomotiveIpiNcm(normalized)) {
+  if (isReviewedAutomotiveContribution(normalized)) {
     return {
       pisImportRate: 2.62,
       cofinsImportRate: 12.57,
-      source: "Lei nº 10.865/2004, art. 8º, § 3º — veículos das posições NCM 87.03 e 87.04 (escopo homologado)",
+      source: "Lei nº 10.865/2004, art. 8º, § 3º — veículos das posições NCM 87.01, 87.03 e 87.04 (escopo homologado)",
     };
   }
 
@@ -43,3 +43,4 @@ export function resolveImportContributionRates(ncm: string): ImportContributionR
     source: "Lei nº 10.865/2004, art. 8º, inciso I — alíquotas gerais",
   };
 }
+
