@@ -24,6 +24,8 @@ for(const [ncm,ex,base,context,rate] of cases){
  const input={ncm,date,ipiExCode:ex,ipiBaseConfirmed:base,automotiveIpi:context};
  const r=resolveFederalTaxes(input);
  assert.equal(r.ipiRate,rate,JSON.stringify(input));
+ assert.equal(r.pisImportRate,2.62,ncm);
+ assert.equal(r.cofinsImportRate,12.57,ncm);
  assert.equal(r.ipi.status,"resolved",ncm);
  assert.equal(r.ipi.automatic,false);
  assert.ok(r.ipi.legalBasis.includes("12.549/2025"));
@@ -63,6 +65,8 @@ for(const [result,ii] of [[standard,35],[quota,17.5]]){
  assert.equal(result.items[0].federal.iiRate,ii);
  assert.equal(result.items[0].federal.ipiRate,17.78);
  close(s.iiBrl,s.customsValueBrl*ii/100);
+ close(s.pisImportBrl,s.customsValueBrl*2.62/100);
+ close(s.cofinsImportBrl,s.customsValueBrl*12.57/100);
  close(s.ipiBrl,(s.customsValueBrl+s.iiBrl)*17.78/100);
  close(s.importTaxesBrl,s.iiBrl+s.ipiBrl+s.pisImportBrl+s.cofinsImportBrl+s.icmsImportBrl);
  close(s.economicNetCostBrl,s.grossDisbursementBrl-s.recoverableTaxCreditsBrl);
