@@ -9,7 +9,7 @@ import { calculateItemTributaryOperation, type ItemImportExpense } from "./item-
 import type { CostAllocationMethod } from "./import-cost-allocation.ts";
 import { getStateJurisdictionRegistry, resolveStateJurisdiction } from "./state-jurisdiction-registry.ts";
 import { resolveGeneralStateIcmsRule } from "./state-general-icms-rules.ts";
-import { resolveMercosurEuImportPreference } from "./mercosur-eu-import-preference.ts";
+import { resolveMercosurEuImportPreference, isMercosurEuVehicleQuotaNcm, isEuropeanUnionOrigin } from "./mercosur-eu-import-preference.ts";
 
 export type UnifiedImportItemInput = {
   itemId: string;
@@ -32,6 +32,7 @@ export type UnifiedImportItemInput = {
   mercosurEuPreferentialIiRate?: number;
   mercosurEuQuotaRequired?: boolean;
   mercosurEuQuotaAvailable?: boolean;
+  mercosurEuVehicleQuotaAuthorized?: boolean;
   ttd?: "none" | "77" | "409" | "410";
   destination?: "commercial_resale" | "industrialization" | "use_consumption";
   validConcession?: boolean;
@@ -143,6 +144,12 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
 
   const additionalCharges = resolveImportAdditionalCharges({ freightBrl, transportMode: input.transportMode ?? "not_informed", declarationType: input.declarationType ?? "di", additions: Math.max(1, Math.floor(Number(input.additions ?? normalizedItems.length))) });
   const benefitsByItem: Record<string, SCBenefitResolution> = {};
+  const vehicleQuotaTotal = normalizedItems.filter(item =>
+    isMercosurEuVehicleQuotaNcm(item.ncm) && isEuropeanUnionOrigin(item.origin) &&
+    item.mercosurEuPreferenceRequested === true && item.mercosurEuOriginProofConfirmed === true &&
+    item.mercosurEuVehicleQuotaAuthorized === true && item.mercosurEuQuotaRequired !== false &&
+    item.mercosurEuQuotaAvailable !== false
+  ).reduce((sum, item) => sum + item.quantity, 0);
   const itemResolutions = normalizedItems.map((item, index) => {
     const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, aeronauticalEligible: item.aeronauticalEligible });
     assertFederalResolved(item.itemId, federal);
@@ -151,11 +158,15 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
       ncm: item.ncm,
       originCountry: item.origin,
       standardIiRate: federal.iiRate!,
+      standardIiTreatment: federal.ii.treatment,
+      quantity: item.quantity,
+      vehicleQuotaTotal,
       preferenceRequested: item.mercosurEuPreferenceRequested,
       originProofConfirmed: item.mercosurEuOriginProofConfirmed,
       preferentialIiRate: item.mercosurEuPreferentialIiRate,
       quotaRequired: item.mercosurEuQuotaRequired,
       quotaAvailable: item.mercosurEuQuotaAvailable,
+      vehicleQuotaAuthorized: item.mercosurEuVehicleQuotaAuthorized,
     });
     const effectiveFederal = mercosurEuPreference.appliedPreference
       ? {
@@ -165,7 +176,8 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
             ...federal.ii,
             rate: mercosurEuPreference.effectiveIiRate,
             automatic: false,
-            treatment: "MERCOSUR_EU_PREFERENCE",
+            treatment: mercosurEuPreference.vehicle15V ? "MERCOSUR_EU_VEHICLE_15V" : "MERCOSUR_EU_PREFERENCE",
+            ...(mercosurEuPreference.vehicle15V ? { legalBasis: mercosurEuPreference.vehicle15V.legalBasis, sourceUrl: mercosurEuPreference.vehicle15V.sourceUrl } : {}),
             source: mercosurEuPreference.source,
             warnings: [...federal.ii.warnings, ...mercosurEuPreference.warnings],
           },
