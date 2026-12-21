@@ -21,9 +21,9 @@ await context.route("**/*",async route=>{
  const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
  if(u.hostname==="fixture.invalid"){
   if(method==="OPTIONS")return json(route,{});
-  if(p==="/auth/v1/token"){authCalls++;if(failedLogin){failedLogin=false;return json(route,{code:"invalid_credentials",msg:"Invalid login credentials"},400);}return json(route,session);}
+  if(p==="/auth/v1/token"){authCalls++;if(failedLogin){failedLogin=false;return json(route,{error_code:"invalid_credentials",code:"invalid_credentials",msg:"Invalid login credentials"},400);}return json(route,session);}
   if(p==="/auth/v1/user"){if(method==="PUT"){updateCalls++;assert.equal(route.request().postDataJSON().password,"RecoveryFixture123!");}return json(route,user);}
-  if(p==="/auth/v1/recover"){recoverCalls++;if(unknownRecovery)return json(route,{code:"user_not_found",msg:"User not found"},404);return json(route,{});}
+  if(p==="/auth/v1/recover"){recoverCalls++;if(unknownRecovery)return json(route,{error_code:"user_not_found",code:"user_not_found",msg:"User not found"},404);return json(route,{});}
   if(p==="/auth/v1/logout"){logoutCalls++;return route.fulfill({status:204,headers:{"access-control-allow-origin":"*"}});}
   if(p==="/rest/v1/profiles"){profileReads++;if(profileFailure)return json(route,{message:"Profile temporarily unavailable"},503);return json(route,{plan});}
   if(p==="/rest/v1/simulations"){
@@ -250,5 +250,5 @@ try{
  const health=await fetch("https://importafacil-gamma.vercel.app/api/health/database",{signal:AbortSignal.timeout(15000)});
  assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
  console.log("PRODUCTION PASS database readiness");
-}finally{await browser.close();}
+}catch(error){console.error("AUDIT PAGE",await page.locator("body").innerText().catch(()=> "Unavailable"));throw error;}finally{await browser.close();}
 
