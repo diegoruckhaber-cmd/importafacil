@@ -1,8 +1,11 @@
+import { isMercosurEuVehicleQuotaNcm } from "./mercosur-eu-import-preference.ts";
 import { assessImportTaxDate, importTaxDateMessage } from "./import-tax-period.ts";
 import { resolveFederalTaxes, type FederalTaxResolution } from "./federal-tax-resolution.ts";
 import { analyzeImportTaxCredits2026, type CompanyTaxRegime, type GoodsApplication } from "./tax-profile.ts";
 import {
   calculateUnifiedImportSimulation,
+  applyMercosurEuFederalPreference,
+  resolveVehicleQuotaTotal,
   type UnifiedImportItemInput,
   type UnifiedImportSimulationInput,
 } from "./unified-import-simulation.ts";
@@ -81,9 +84,10 @@ function statusFromIssues(issues: SimulationV2Issue[], fallback: SimulationV2Sta
 }
 
 function preflightFederal(input: SimulationV2Input) {
+  const vehicleQuotaTotal = resolveVehicleQuotaTotal(input.items);
   return input.items.map((item, index) => {
     const itemId = String(item.itemId || `ITEM-${index + 1}`).trim() || `ITEM-${index + 1}`;
-    const federal = resolveFederalTaxes({
+    const baseFederal = resolveFederalTaxes({
       ncm: normalizeNcm(item.ncm),
       date: input.date,
       iiExCode: item.iiExCode,
@@ -92,7 +96,11 @@ function preflightFederal(input: SimulationV2Input) {
       ipiBaseConfirmed: item.ipiBaseConfirmed,
       aeronauticalEligible: item.aeronauticalEligible,
     });
-    const status = federalStatus(federal);
+    const status = federalStatus(baseFederal);
+    // Preserve the independent II determination without bypassing the IPI gate.
+    const federal = (status === "requires_input" || status === "unsupported") && baseFederal.ii.status === "resolved" && baseFederal.iiRate != null && isMercosurEuVehicleQuotaNcm(item.ncm)
+      ? applyMercosurEuFederalPreference(input.date, item, baseFederal, vehicleQuotaTotal)
+      : baseFederal;
     const issues: SimulationV2Issue[] = [];
 
     if (status === "unsupported") {
@@ -114,7 +122,7 @@ function preflightFederal(input: SimulationV2Input) {
     }
 
     const warningLevel: SimulationV2IssueLevel = status === "requires_input" || status === "unsupported" ? "validation" : "warning";
-    for (const warning of [...federal.ii.warnings, ...federal.ipi.warnings]) {
+    for (const warning of [...new Set([...federal.ii.warnings, ...federal.ipi.warnings, ...("mercosurEuPreference" in federal ? federal.mercosurEuPreference.warnings : [])])]) {
       issues.push({ code: "federal_attention", level: warningLevel, scope: "item", itemId, message: warning });
     }
 
@@ -181,7 +189,7 @@ function buildPartialIncompleteItems(
         declarationType: input.declarationType,
         additions: 1,
         items: [{ ...source, itemId: entry.itemId }],
-      });
+      }, { vehicleQuotaTotal: resolveVehicleQuotaTotal(input.items) });
       const row = core.items[0];
       const calculation = row?.calculation;
       const defense = row?.federal?.defenseCommercial;
