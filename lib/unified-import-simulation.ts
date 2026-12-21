@@ -2,6 +2,7 @@ import { requireSupportedImportTaxDate } from "./import-tax-period.ts";
 import { calculateSCMultiItemFinalCost } from "./sc-multi-item-final-cost-engine.ts";
 import { decideSCItem } from "./sc-decision-engine.ts";
 import { resolveSCBenefit, type SCBenefitResolution } from "./sc-benefit-resolution.ts";
+import type { AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import { resolveFederalTaxes } from "./federal-tax-resolution.ts";
 import { resolveDefenseCommercial } from "./defesa-comercial-resolver.ts";
 import { resolveImportAdditionalCharges, type ImportDeclarationType, type ImportTransportMode } from "./import-additional-charges.ts";
@@ -26,6 +27,7 @@ export type UnifiedImportItemInput = {
   iiQuotaConfirmed?: boolean;
   ipiExCode?: string;
   ipiBaseConfirmed?: boolean;
+  automotiveIpi?: AutomotiveIpiContext;
   aeronauticalEligible?: boolean;
   mercosurEuPreferenceRequested?: boolean;
   mercosurEuOriginProofConfirmed?: boolean;
@@ -192,7 +194,7 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   const benefitsByItem: Record<string, SCBenefitResolution> = {};
   const vehicleQuotaTotal = Math.max(resolveVehicleQuotaTotal(normalizedItems), context?.vehicleQuotaTotal ?? 0);
   const itemResolutions = normalizedItems.map((item, index) => {
-    const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, aeronauticalEligible: item.aeronauticalEligible });
+    const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, automotiveIpi: item.automotiveIpi, aeronauticalEligible: item.aeronauticalEligible });
     assertFederalResolved(item.itemId, federal);
     const effectiveFederal = applyMercosurEuFederalPreference(input.date, item, federal, vehicleQuotaTotal);
     const { mercosurEuPreference } = effectiveFederal;
@@ -314,3 +316,4 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   if (items.length === 1) return { ...response, federal: items[0].federal, state: items[0].state, sc: { ...items[0].sc, icmsNormalRate: items[0].calculation.icmsNormalRate, icmsImportEffectiveRate: items[0].calculation.icmsImportEffectiveRate, normalImportICMS: items[0].calculation.normalImportICMS, effectiveImportICMS: items[0].calculation.benefitImportICMS, importICMSSavings: items[0].calculation.importICMSSavings, importCharges: response.operation.importCharges } };
   return response;
 }
+

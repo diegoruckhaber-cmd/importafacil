@@ -12,6 +12,7 @@ import MobileBottomNav from "../components/MobileBottomNav";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
 import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelector";
+import { automotiveIpiTreatments, automotivePropulsions, isAutomotiveIpiNcm, isAutomotiveIpiDate, selectedAutomotiveIpiTreatment, AUTOMOTIVE_IPI_SOURCE, type AutomotiveIpiContext } from "../../lib/automotive-ipi-2026";
 import { downloadSimulationReportPdf } from "../../lib/simulation-report-pdf";
 import { restoreSimulationDraft, isSimulationRecordId, type Item, type TTD, type Destination, type CompanyRegime, type TriState } from "../../lib/simulation-v2-draft";
 import type { SavedSimulationRecord } from "../../lib/simulation-record";
@@ -230,7 +231,7 @@ export default function SimulationV2Page() {
   };
 
   const update = <K extends keyof Item>(id: string, key: K, value: Item[K]) => {
-    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value, ...(["ncm", "origin", "quantity", "mercosurEuOriginProofConfirmed", "mercosurEuPreferenceRequested"].includes(key) && row[key] !== value ? { mercosurEuVehicleQuotaAuthorized: "" as const } : {}) } : row));
+    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value, ...(["ncm", "origin", "quantity", "mercosurEuOriginProofConfirmed", "mercosurEuPreferenceRequested"].includes(key) && row[key] !== value ? { mercosurEuVehicleQuotaAuthorized: "" as const } : {}), ...(["ncm","origin","quantity","name"].includes(key) && row[key] !== value && (isAutomotiveIpiNcm(row.ncm) || (key === "ncm" && isAutomotiveIpiNcm(String(value)))) ? { automotiveIpi: undefined, ...(key === "ncm" ? {ipiExCode:"",ipiBaseConfirmed:false} : {}) } : {}) } : row));
     invalidate();
   };
 
@@ -263,6 +264,7 @@ export default function SimulationV2Page() {
       iiExCode: item.iiExCode || undefined,
       ipiExCode: item.ipiExCode || undefined,
       ipiBaseConfirmed: item.ipiBaseConfirmed,
+      automotiveIpi: isAutomotiveIpiNcm(item.ncm) ? item.automotiveIpi : undefined,
       iiQuotaConfirmed: tri(item.iiQuotaConfirmed),
       aeronauticalEligible: tri(item.aeronauticalEligible),
       mercosurEuPreferenceRequested: tri(item.mercosurEuPreferenceRequested),
@@ -547,7 +549,7 @@ export default function SimulationV2Page() {
 
         <div className="fields four">
           <Field label="Nome do pré-estudo"><input value={name} onChange={(e) => { setName(e.target.value); invalidate(); }} /></Field>
-          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const }))); invalidate(); }} /></Field>
+          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined }))); invalidate(); }} /></Field>
           <Field label="UF de destino" hint={HELP.destinationUf}>
             <select
               aria-label="UF de destino"
@@ -648,7 +650,7 @@ export default function SimulationV2Page() {
           }}>+ Adicionar item</button>
         </div>
 
-        <div style={{ display: "grid", gap: 18 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 18 }}>
           {items.map((item, index) => (
             <article key={item.id} className="miniCard" style={{ padding: 20 }}>
               <div className="resultTop">
@@ -686,13 +688,20 @@ export default function SimulationV2Page() {
 
               <ItemPreflightAlerts ncm={item.ncm} origin={item.origin} date={date} onResolve={(action) => focusTreatment(item.id, action)} />
 
+              {isAutomotiveIpiNcm(item.ncm) && (
+                <AutomotiveIpiFields item={item} date={date} onTreatment={(ex,base) => {
+                  setItems(rows => rows.map(row => row.id === item.id ? {...row,ipiExCode:ex,ipiBaseConfirmed:base,automotiveIpi:undefined} : row));
+                  invalidate();
+                }} onContext={context => update(item.id,"automotiveIpi",context)} />
+              )}
+
               <details className="advancedPanel" id={`advanced-${item.id}`}>
                 <summary>Opções avançadas e tratamentos específicos</summary>
                 <p>Use estes campos apenas quando a sua operação tiver enquadramentos ou informações adicionais.</p>
                 <div className="fields four advancedFields">
                   <div data-treatment-field={`${item.id}-exporter`}><DefenseCommercialExporterSelector ncm={item.ncm} origin={item.origin} date={date} value={item.exporter} onChange={(value) => update(item.id, "exporter", value)} /></div>
                   <div data-treatment-field={`${item.id}-ii`}><Text label="EX do II" value={item.iiExCode} set={(value) => update(item.id, "iiExCode", value)} /></div>
-                  <div data-treatment-field={`${item.id}-ipi`}>
+                  {!isAutomotiveIpiNcm(item.ncm) && <div data-treatment-field={`${item.id}-ipi`}>
                     <FederalIpiTreatmentSelector
                       ncm={item.ncm}
                       date={date}
@@ -703,7 +712,7 @@ export default function SimulationV2Page() {
                         invalidate();
                       }}
                     />
-                  </div>
+                  </div>}
                   <Field label="Quota II">
                     <select value={item.iiQuotaConfirmed} onChange={(e) => update(item.id, "iiQuotaConfirmed", e.target.value as TriState)}>
                       <option value="">Não informado</option>
@@ -1026,7 +1035,7 @@ export default function SimulationV2Page() {
                       {(() => {
                         const issue = result.issues?.find((candidate: any) => candidate.message === point);
                         const itemId = issue?.itemId;
-                        if (!itemId) return null;
+                        if (!itemId || (issue.level === "warning" && point.includes("IPI final") && point.includes("Enquadramento declarado"))) return null;
                         const lower = point.toLowerCase();
                         const action = issue.code?.includes("defense") ? "exporter"
                           : lower.includes("tipi") || lower.includes("ipi") && lower.includes("ex") ? "ipi"
@@ -1095,6 +1104,84 @@ function renderAttentionPoint(point: string) {
     }
     return <span key={index}>{part}</span>;
   });
+}
+
+function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
+  item: Item; date: string;
+  onTreatment: (ex: string,base: boolean) => void;
+  onContext: (context: AutomotiveIpiContext) => void;
+}) {
+  const options = automotiveIpiTreatments(item.ncm);
+  const selected = selectedAutomotiveIpiTreatment(item.ncm,item.ipiExCode,item.ipiBaseConfirmed);
+  const a = item.automotiveIpi ?? {};
+  const set = <K extends keyof AutomotiveIpiContext>(k: K,v: AutomotiveIpiContext[K]) => onContext({...a,[k]:v,...(k==="confirmed" ? {} : {confirmed:false})});
+  const criteria = selected && selected.note !== "none";
+  const energyLabels = {gasoline:"Gasolina",diesel:"Diesel",ethanol:"Etanol",flex:"Flex-fuel"};
+  return <section className="automotiveIpiPanel" data-treatment-field={`${item.id}-ipi`} style={{marginTop:16,padding:15,borderRadius:12,border:"1px solid #dbe5ff",background:"#f8faff",color:"#344054"}}>
+    <b>IPI automotivo · TIPI 2026</b>
+    <p style={{fontSize:13,margin:"6px 0 12px"}}>Selecione o enquadramento e informe os critérios técnicos comprovados. <a href={AUTOMOTIVE_IPI_SOURCE} target="_blank" rel="noreferrer">Decreto nº 12.549/2025</a>.</p>
+    {!isAutomotiveIpiDate(date) ? <p>Tratamento homologado somente para datas de 2026.</p> : <>
+      <div className="fields four">
+        {options.length > 1 ? <Field label="Enquadramento na TIPI">
+          <select value={item.ipiBaseConfirmed ? "__BASE__" : item.ipiExCode || ""} onChange={e=>onTreatment(e.target.value==="__BASE__" ? "" : e.target.value,e.target.value==="__BASE__")}>
+            <option value="">Selecione...</option>
+            {options.map(t=><option key={t.ex || "__BASE__"} value={t.ex || "__BASE__"}>{t.label} · base {pct(t.base)}</option>)}
+          </select>
+        </Field> : <div><b>Alíquota-base TIPI</b><p>{pct(options[0].base)} · antes dos ajustes da NC (87-13)</p></div>}
+        {criteria && <>
+          <Field label="Propulsão">
+            <select value={a.propulsion ?? ""} onChange={e=>set("propulsion",(e.target.value || undefined) as AutomotiveIpiContext["propulsion"])}>
+              <option value="">Não informado</option>
+              {automotivePropulsions(item.ncm).map(v=><option key={v} value={v}>{energyLabels[v]}</option>)}
+            </select>
+          </Field>
+          <Field label="Eficiência energética" hint="Anexo III do Decreto 12.549/2025">
+            <select value={a.efficiency ?? ""} onChange={e=>set("efficiency",(e.target.value || undefined) as AutomotiveIpiContext["efficiency"])}>
+              <option value="">Não informado</option><option value="item2">Atende ao item 2</option><option value="item3">Atende ao item 3 somente</option><option value="neither">Não atende a ambos</option>
+            </select>
+          </Field>
+          <Field label="Potência (kW)" hint="ISO 1585:2020; maior potência se bicombustível.">
+            <AutomotivePowerInput key={item.ncm + ":" + item.ipiExCode + ":" + date} value={a.powerKw} onChange={value=>set("powerKw",value)} />
+          </Field>
+          <Field label="Segurança veicular" hint="Item 5 do Anexo IV, Decreto 12.549/2025">
+            <select value={a.safety===undefined ? "" : a.safety ? "yes" : "no"} onChange={e=>set("safety",e.target.value==="" ? undefined : e.target.value==="yes")}>
+              <option value="">Não informado</option><option value="yes">Atende</option><option value="no">Não atende</option>
+            </select>
+          </Field>
+          <Field label="Reciclabilidade" hint="Anexo III do Decreto 12.435/2025">
+            <select value={a.recyclability ?? ""} onChange={e=>set("recyclability",(e.target.value || undefined) as AutomotiveIpiContext["recyclability"])}>
+              <option value="">Não informado</option><option value="item17">Atende ao item 17</option><option value="item18">Atende ao item 18 somente</option><option value="neither">Não atende a ambos</option>
+            </select>
+          </Field>
+        </>}
+        {selected && selected.note==="none" && <p style={{fontSize:13}}>O tratamento selecionado não integra a NC (87-14); aplica-se a base TIPI indicada.</p>}
+      </div>
+      {selected && <div className="fields" style={{marginTop:12,gridTemplateColumns:"minmax(0,1fr)"}}>
+        <Field label="Enquadramento documental confirmado?" hint="Veículo novo completo importado; sem NC (87-15) e sem regime especial. Verifique os critérios informados e as exigências do Programa MOVER. O sistema não verifica documentos nem concede autorização.">
+          <select value={a.confirmed===true ? "yes" : ""} onChange={e=>set("confirmed",e.target.value==="yes")}>
+            <option value="">Pendente de conferência</option><option value="yes">Confirmado</option>
+          </select>
+        </Field>
+      </div>}
+    </>}
+  </section>;
+}
+
+function AutomotivePowerInput({value,onChange}: {value?:number;onChange:(value?:number)=>void}) {
+  const format = (v?:number) => v === undefined ? "" : String(v).replace(".",",");
+  const [draft,setDraft] = useState(()=>format(value));
+  const editing = useRef(false);
+  useEffect(()=>{ if (!editing.current) setDraft(format(value)); },[value]);
+  return <input type="text" inputMode="decimal" placeholder="kW" value={draft}
+    onFocus={()=>{editing.current=true;}}
+    onChange={e=>{
+      const raw=e.target.value;
+      setDraft(raw);
+      const parsed=/^\d+(?:[.,]\d*)?$/.test(raw.trim()) ? Number(raw.trim().replace(",",".")) : NaN;
+      onChange(Number.isFinite(parsed)&&parsed>0 ? parsed : undefined);
+    }}
+    onBlur={()=>{editing.current=false;setDraft(format(value));}}
+  />;
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -1300,3 +1387,4 @@ function ItemNum({
 function Check({ label, checked, set }: { label: string; checked: boolean; set: (value: boolean) => void }) {
   return <label><input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />{label}</label>;
 }
+

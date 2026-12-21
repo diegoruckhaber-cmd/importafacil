@@ -94,6 +94,7 @@ function preflightFederal(input: SimulationV2Input) {
       iiQuotaConfirmed: item.iiQuotaConfirmed,
       ipiExCode: item.ipiExCode,
       ipiBaseConfirmed: item.ipiBaseConfirmed,
+      automotiveIpi: item.automotiveIpi,
       aeronauticalEligible: item.aeronauticalEligible,
     });
     const status = federalStatus(baseFederal);
@@ -536,3 +537,4 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     attentionPoints: [...new Set(userFacingIssues(normalizedIssues).map((issue) => issue.message))],
   };
 }
+

@@ -1,3 +1,5 @@
+import {isAutomotiveIpiNcm} from "./automotive-ipi-2026.ts";
+
 export type ImportContributionResolution = {
   pisImportRate: number;
   cofinsImportRate: number;
@@ -16,6 +18,16 @@ export type ImportContributionResolution = {
  */
 export function resolveImportContributionRates(ncm: string): ImportContributionResolution {
   const normalized = ncm.replace(/\D/g, "");
+
+  // Stage 109: eight reviewed complete vehicles from positions 87.03/87.04.
+  // Art. 8 §3; none of these eight are listed in §21 for the COFINS surcharge.
+  if (isAutomotiveIpiNcm(normalized)) {
+    return {
+      pisImportRate: 2.62,
+      cofinsImportRate: 12.57,
+      source: "Lei nº 10.865/2004, art. 8º, § 3º — veículos das posições NCM 87.03 e 87.04 (escopo homologado)",
+    };
+  }
 
   if (normalized.startsWith("4011") || normalized.startsWith("4013")) {
     return {

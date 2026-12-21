@@ -1,3 +1,4 @@
+import type { AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import type { SavedSimulationRecord } from "./simulation-record.ts";
 
 export type TTD = "409" | "410" | "77" | "none";
@@ -19,6 +20,7 @@ export type Item = {
   iiExCode: string;
   ipiExCode: string;
   ipiBaseConfirmed: boolean;
+  automotiveIpi?: AutomotiveIpiContext;
   iiQuotaConfirmed: TriState;
   aeronauticalEligible: TriState;
   mercosurEuPreferenceRequested: TriState;
@@ -96,7 +98,7 @@ const OPERATION_KEYS = [
 ] as const;
 const ITEM_KEYS = [
   "itemId", "name", "ncm", "origin", "quantity", "weightKg", "volumeM3", "fobUnit", "icms",
-  "exporter", "iiExCode", "ipiExCode", "ipiBaseConfirmed", "iiQuotaConfirmed", "aeronauticalEligible",
+  "exporter", "iiExCode", "ipiExCode", "ipiBaseConfirmed", "automotiveIpi", "iiQuotaConfirmed", "aeronauticalEligible",
   "mercosurEuPreferenceRequested", "mercosurEuOriginProofConfirmed", "mercosurEuPreferentialIiRate",
   "mercosurEuQuotaRequired", "mercosurEuQuotaAvailable", "mercosurEuVehicleQuotaAuthorized", "ttd", "destination",
   "validConcession", "importEntryInSC", "industrializationInSC", "sameNcmPositionAfterFractionation",
@@ -139,6 +141,20 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
     const ncm = str(i.ncm);
     const origin = str(i.origin);
     if (!/^\d{8}$/.test(ncm) || !origin.trim()) incompatible();
+    let automotiveIpi: AutomotiveIpiContext | undefined;
+    if (i.automotiveIpi !== undefined) {
+      const a = object(i.automotiveIpi);
+      keys(a, ["confirmed","propulsion","efficiency","powerKw","safety","recyclability"]);
+      if (a.confirmed !== undefined) bool(a.confirmed);
+      automotiveIpi = {
+        confirmed: false,
+        ...(a.propulsion !== undefined ? {propulsion: enumValue(a.propulsion, ["gasoline","diesel","ethanol","flex"] as const)} : {}),
+        ...(a.efficiency !== undefined ? {efficiency: enumValue(a.efficiency, ["item2","item3","neither"] as const)} : {}),
+        ...(a.powerKw !== undefined ? {powerKw: num(a.powerKw,{positive:true})} : {}),
+        ...(a.safety !== undefined ? {safety: bool(a.safety)} : {}),
+        ...(a.recyclability !== undefined ? {recyclability: enumValue(a.recyclability, ["item17","item18","neither"] as const)} : {}),
+      };
+    }
     return {
       id, name: str(i.name), ncm, origin,
       quantity: num(i.quantity, { positive: true }),
@@ -146,6 +162,7 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
       icms: num(i.icms, { max: 100, exclusive: true }),
       exporter: optionalStr(i.exporter), iiExCode: optionalStr(i.iiExCode), ipiExCode: optionalStr(i.ipiExCode),
       ipiBaseConfirmed: bool(i.ipiBaseConfirmed),
+      ...(automotiveIpi ? {automotiveIpi} : {}),
       iiQuotaConfirmed: triState(i.iiQuotaConfirmed),
       aeronauticalEligible: triState(i.aeronauticalEligible),
       mercosurEuPreferenceRequested: triState(i.mercosurEuPreferenceRequested),
@@ -181,3 +198,4 @@ export function canDuplicateSimulation(source: CopySource): boolean {
   try { restoreSimulationDraft(source); return true; } catch { return false; }
 }
 export const isSimulationRecordId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+

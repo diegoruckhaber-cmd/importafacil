@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isAutomotiveIpiNcm, automotiveIpiTreatments, calculateAutomotiveIpi2026, AUTOMOTIVE_IPI_SOURCE, AUTOMOTIVE_IPI_START, AUTOMOTIVE_IPI_END, type AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import path from "node:path";
 import { resolveCofinsImport2026 } from "./federal-2026-import-rules.ts";
 import { resolveFederalII2026 } from "./federal-ii-2026-rules.ts";
@@ -74,6 +75,7 @@ export type FederalTaxResolutionInput = {
   iiQuotaConfirmed?: boolean;
   ipiExCode?: string;
   ipiBaseConfirmed?: boolean;
+  automotiveIpi?: AutomotiveIpiContext;
   aeronauticalEligible?: boolean;
   statutoryIIRate?: number;
   reducedIIRate?: number;
@@ -178,6 +180,17 @@ function resolveII(snapshot: FederalOfficialSnapshot, ncm: string, date: string,
 function resolveIPI(snapshot: FederalOfficialSnapshot, ncm: string, input: FederalTaxResolutionInput): FederalResolvedComponent {
   const records = snapshot.records.filter((record) => record.tax === "IPI" && record.ncm === ncm && typeof record.rate === "number");
   if (!records.length) return component("not_found", null, ["IPI não localizado na TIPI oficial para esta NCM."], [], { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
+  if (isAutomotiveIpiNcm(ncm)) {
+    // The ordinary TIPI resolver cannot infer the final automotive IPI.
+    const reviewed = records.filter(record => record.kind === "TIPI_AUTOMOTIVE_2026");
+    if (reviewed.length !== records.length) return component("requires_input", null, ["IPI automotivo: catálogo de bases e notas complementares não homologado nesta fonte."], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
+    const result = calculateAutomotiveIpi2026(ncm, input.date, input.ipiExCode, input.ipiBaseConfirmed, input.automotiveIpi);
+    const selected = result.rate === null ? reviewed : reviewed.filter(record => normalizeEx(record.exCode ?? "") === result.treatment?.ex);
+    return component(result.rate === null ? "requires_input" : "resolved", result.rate, [result.reason], selected, {
+      automatic: false, treatment: result.treatment?.note === "none" ? "TIPI_AUTOMOTIVE_BASE_2026" : "TIPI_AUTOMOTIVE_NC_2026",
+      taxTreatment: "RATE", legalBasis: result.legalBasis, source: "RFB TIPI / Decreto 12.549/2025", sourceUrl: AUTOMOTIVE_IPI_SOURCE,
+    });
+  }
   const pending = records.find(record => record.manualReviewRequired);
   if (pending) return component("requires_input", null, [pending.manualReviewRequired!], records, { source: "RFB TIPI", sourceUrl: snapshot.sources.rfbTipi?.sourceUrl });
   const base = records.filter((record) => !record.exCode);
@@ -263,7 +276,7 @@ export function resolveFederalTaxes(input: FederalTaxResolutionInput): FederalTa
     return resolveFederalTaxesFromSnapshot(input, empty);
   }
   const snapshot = loadFederalOfficialSnapshot();
-  return resolveFederalTaxesFromSnapshot(input, process.env.FEDERAL_SNAPSHOT_PATH ? snapshot : applyDecemberFederalReview(input, snapshot));
+  return resolveFederalTaxesFromSnapshot(input, process.env.FEDERAL_SNAPSHOT_PATH ? snapshot : applyAutomotiveIpiReview(input, applyDecemberFederalReview(input, snapshot)));
 }
 
 /** December source reconciliation is scoped to affected NCMs and the remaining
@@ -305,5 +318,25 @@ export function applyDecemberFederalReview(input: FederalTaxResolutionInput, sna
       // November is a publication month, not an invented day of issue.
       ...(changedTaxes.has("IPI") ? { rfbTipi: { ...snapshot.sources.rfbTipi, updated: "2026-11" } } : {}),
     },
+  };
+}
+
+
+/** The exact reviewed base/EX rows must match the November TIPI reconciliation.
+ * Never promote a newly changed candidate by NCM alone. */
+export function applyAutomotiveIpiReview(input: FederalTaxResolutionInput, snapshot: FederalOfficialSnapshot): FederalOfficialSnapshot {
+  const ncm = normalizeNcm(input.ncm);
+  if (!isAutomotiveIpiNcm(ncm)) return snapshot;
+  const delta = decemberDelta as unknown as { changes: { tax: "II" | "IPI"; code: string; candidate: FederalSnapshotRecord[] }[] };
+  const candidate = delta.changes.find(c => c.tax === "IPI" && c.code === ncm)?.candidate ?? [];
+  const expected = automotiveIpiTreatments(ncm);
+  if (candidate.length !== expected.length || expected.some(t => candidate.filter(r => r.ncm === ncm && r.tax === "IPI" && r.taxTreatment === "RATE" && normalizeEx(r.exCode ?? "") === t.ex && r.rate === t.base).length !== 1)) return snapshot;
+  return {
+    ...snapshot,
+    sources: {...snapshot.sources, rfbTipi: {...snapshot.sources.rfbTipi, updated: "2026-11"}},
+    records: [
+      ...snapshot.records.filter(r => !(r.tax === "IPI" && r.ncm === ncm)),
+      ...candidate.map(r => ({...r, kind:"TIPI_AUTOMOTIVE_2026", validFrom:AUTOMOTIVE_IPI_START, validTo:AUTOMOTIVE_IPI_END, legalBasis:"TIPI / Decreto nº 12.549/2025"})),
+    ],
   };
 }
