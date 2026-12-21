@@ -26,6 +26,7 @@ export type Item = {
   mercosurEuPreferentialIiRate: number | null;
   mercosurEuQuotaRequired: TriState;
   mercosurEuQuotaAvailable: TriState;
+  mercosurEuVehicleQuotaAuthorized: TriState;
   ttd: TTD;
   destination: Destination;
   validConcession: boolean;
@@ -97,7 +98,7 @@ const ITEM_KEYS = [
   "itemId", "name", "ncm", "origin", "quantity", "weightKg", "volumeM3", "fobUnit", "icms",
   "exporter", "iiExCode", "ipiExCode", "ipiBaseConfirmed", "iiQuotaConfirmed", "aeronauticalEligible",
   "mercosurEuPreferenceRequested", "mercosurEuOriginProofConfirmed", "mercosurEuPreferentialIiRate",
-  "mercosurEuQuotaRequired", "mercosurEuQuotaAvailable", "ttd", "destination",
+  "mercosurEuQuotaRequired", "mercosurEuQuotaAvailable", "mercosurEuVehicleQuotaAuthorized", "ttd", "destination",
   "validConcession", "importEntryInSC", "industrializationInSC", "sameNcmPositionAfterFractionation",
   "decree2128Prohibited", "targetMarginPercent",
 ] as const;
@@ -151,6 +152,8 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
       mercosurEuPreferentialIiRate: i.mercosurEuPreferentialIiRate == null ? null : num(i.mercosurEuPreferentialIiRate, { max: 100 }),
       mercosurEuQuotaRequired: triState(i.mercosurEuQuotaRequired),
       mercosurEuQuotaAvailable: triState(i.mercosurEuQuotaAvailable),
+      // A duplicate is a new operation: never carry over a license authorization.
+      mercosurEuVehicleQuotaAuthorized: "",
       ttd, destination: enumValue(i.destination, ["commercial_resale", "industrialization", "use_consumption"] as const),
       validConcession, importEntryInSC, industrializationInSC, sameNcmPositionAfterFractionation, decree2128Prohibited,
       targetMarginPercent: num(i.targetMarginPercent, { max: 100, exclusive: true }),
