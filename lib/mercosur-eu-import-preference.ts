@@ -57,13 +57,18 @@ export function resolveMercosurEuImportPreference(input: MercosurEuPreferenceInp
     return { potential: true, eligibleForCalculation: false, effectiveIiRate: standardIiRate, appliedPreference: false, source, warnings };
   }
 
+  if (input.quotaRequired !== true && input.quotaRequired !== false) {
+    warnings.push("Não foi confirmado se a preferência Mercosul-UE depende de cota. A TEC/II normal foi mantida.");
+    return { potential: true, eligibleForCalculation: false, effectiveIiRate: standardIiRate, appliedPreference: false, source, warnings };
+  }
+
   if (input.quotaRequired === true && input.quotaAvailable !== true) {
     warnings.push("A preferência Mercosul-UE depende de cota, mas a disponibilidade não foi confirmada. A TEC/II normal foi mantida.");
     return { potential: true, eligibleForCalculation: false, effectiveIiRate: standardIiRate, appliedPreference: false, source, warnings };
   }
 
-  const preferential = Number(input.preferentialIiRate);
-  if (!Number.isFinite(preferential) || preferential < 0 || preferential > 100) {
+  const preferential = input.preferentialIiRate;
+  if (typeof preferential !== "number" || !Number.isFinite(preferential) || preferential < 0 || preferential > 100) {
     warnings.push("A preferência Mercosul-UE foi confirmada, mas falta a alíquota preferencial final aplicável à NCM/data. A TEC/II normal foi mantida.");
     return { potential: true, eligibleForCalculation: false, effectiveIiRate: standardIiRate, appliedPreference: false, source, warnings };
   }
