@@ -88,15 +88,15 @@ const close = (actual, expected, tolerance = 0.01, label = 'value') => {
   const maritimeDI = resolveSCImportAdditionalCharges({ freightBrl: 10000, transportMode: 'maritime_long_course', declarationType: 'di', additions: 1 });
   close(maritimeDI.afrmmRate, 0.08, 0.000001, 'AFRMM rate');
   close(maritimeDI.afrmmBrl, 800, 0.001, 'AFRMM');
-  close(maritimeDI.siscomexBrl, 214.5, 0.001, 'Siscomex DI');
+  close(maritimeDI.siscomexBrl, 154.23, 0.001, 'Siscomex DI');
 
   const airDI = resolveSCImportAdditionalCharges({ freightBrl: 10000, transportMode: 'air', declarationType: 'di', additions: 2 });
   close(airDI.afrmmBrl, 0, 0.001, 'air AFRMM');
-  close(airDI.siscomexBrl, 244, 0.001, 'Siscomex two additions');
+  close(airDI.siscomexBrl, 192.79, 0.001, 'Siscomex two additions');
 
   const maritimeDuimp = resolveSCImportAdditionalCharges({ freightBrl: 10000, transportMode: 'maritime_long_course', declarationType: 'duimp', additions: 1 });
   close(maritimeDuimp.afrmmBrl, 800, 0.001, 'DUIMP maritime AFRMM');
-  close(maritimeDuimp.siscomexBrl, 0, 0.001, 'DUIMP legacy DI fee');
+  close(maritimeDuimp.siscomexBrl, 154.23, 0.001, 'DUIMP progressive fee');
   assert(maritimeDuimp.warnings.some((warning) => /Duimp/i.test(warning)), 'DUIMP must carry a fee warning');
 }
 
