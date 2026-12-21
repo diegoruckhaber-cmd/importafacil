@@ -9,8 +9,12 @@ assert.equal(unresolvedVehicle.ipi.status, "requires_input");
 assert.ok(unresolvedVehicle.ipi.candidates.some((candidate) => candidate.exCode));
 
 const baseVehicle = resolveFederalTaxes({ ncm: "87032310", date: "2026-10-12", ipiBaseConfirmed: true });
-assert.equal(baseVehicle.ipi.status, "resolved");
-assert.ok(baseVehicle.ipi.rate != null);
+// Since Stage 109, base confirmation alone must not resolve automotive IPI.
+assert.equal(baseVehicle.ipi.status, "requires_input");
+assert.equal(baseVehicle.ipi.rate, null);
+const documentedVehicle = resolveFederalTaxes({ ncm: "87032310", date: "2026-10-12", ipiBaseConfirmed: true, automotiveIpi: {confirmed:true,propulsion:"gasoline",efficiency:"neither",powerKw:120,safety:false,recyclability:"neither"} });
+assert.equal(documentedVehicle.ipi.status, "resolved");
+assert.equal(documentedVehicle.ipi.rate, 14.3);
 
 const input = {
   scenarioName: "Teste parcial",
