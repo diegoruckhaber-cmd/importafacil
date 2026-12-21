@@ -1,3 +1,5 @@
+import { safeSupportTrace } from "./support-reference.ts";
+
 export const OPERATIONAL_OBSERVABILITY_CONTRACT = "importafacil-operational-observability-v1" as const;
 
 export type OperationalEvent = {
@@ -6,9 +8,13 @@ export type OperationalEvent = {
     | "billing.portal"
     | "billing.webhook"
     | "simulation.snapshot"
+    | "simulation.history"
+    | "billing.subscription"
     | "beta.feedback";
   outcome: "success" | "rejected" | "failed" | "ignored" | "duplicate";
   durationMs: number;
+  traceId?: string;
+  httpStatus?: number;
   reasonCode?: string;
   mode?: string;
   eventType?: string;
@@ -27,6 +33,8 @@ export function buildOperationalEvent(input: Omit<OperationalEvent, "durationMs"
     event: input.event,
     outcome: input.outcome,
     durationMs: Math.max(0, Date.now() - input.startedAtMs),
+    traceId: safeSupportTrace(input.traceId),
+    httpStatus: Number.isInteger(input.httpStatus) && input.httpStatus! >= 100 && input.httpStatus! <= 599 ? input.httpStatus : undefined,
     reasonCode: safeToken(input.reasonCode),
     mode: safeToken(input.mode),
     eventType: safeToken(input.eventType),
@@ -41,6 +49,6 @@ export function emitOperationalEvent(event: OperationalEvent) {
     ...event,
   });
   if (event.outcome === "failed") console.error(serialized);
-  else if (event.outcome === "rejected") console.warn(serialized);
+  else if (event.outcome === "rejected" || event.reasonCode === "quota_count_unavailable") console.warn(serialized);
   else console.info(serialized);
 }
