@@ -293,9 +293,38 @@ try{
  await auto.getByPlaceholder("kW").fill("130");
  assert.equal(await selectAuto("Enquadramento documental confirmado?").inputValue(),"","technical changes invalidate confirmation");
  console.log("BROWSER PASS automotive IPI form, documented criteria, actual server calculation and reconfirmation");
+ // 2027: separate preview is not an official consolidated simulation.
+ await page.locator('input[type="date"]').fill("2027-01-15");
+ await visible(page.getByRole("heading",{name:"Prévia da reforma tributária 2027"}));
+ await page.getByLabel("Data de liberação prevista",{exact:true}).fill("2027-01-18");
+ await page.getByLabel("NCM do item",{exact:true}).fill("32081020");
+ await click("Calcular prévia CBS e IBS");
+ await visible(page.getByText("Prévia não calculada",{exact:true}));
+ assert.equal(await page.locator("[data-reform-total]").count(),0);
+ const componentValues={"Valor aduaneiro":"100000","Imposto de Importação (II)":"14000","Imposto Seletivo (IS)":"0","Taxa Siscomex":"200","AFRMM":"800","Cide-Combustíveis":"0","Direitos antidumping":"0","Direitos compensatórios":"0","Medidas de salvaguarda":"0","Outros tributos, taxas e direitos incidentes":"0"};
+ for(const [label,value] of Object.entries(componentValues)) await page.getByLabel(label,{exact:true}).fill(value);
+ await page.getByLabel("Confirmar tributação integral",{exact:true}).check();
+ await click("Calcular prévia CBS e IBS");
+ await visible(page.locator("[data-reform-total]"));
+ assert.equal((await page.locator("[data-reform-total]").innerText()).replace(/\s/g,""),"R$12.075,00");
+ assert.equal(await page.getByRole("button",{name:"Calcular importação",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
+ assert.equal(await page.getByRole("button",{name:"Baixar PDF personalizado",exact:true}).count(),0);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+5),"2027 preview mobile layout overflows");
+ await page.screenshot({path:"/tmp/importafacil-browser-reforma-2027.png",fullPage:true});
+ await page.getByLabel("Valor aduaneiro",{exact:true}).fill("120000");
+ assert.equal(await page.locator("[data-reform-total]").count(),0,"edited values must clear preview");
+ await page.getByLabel("Data prevista de registro DI/Duimp",{exact:true}).fill("2028-01-01");
+ await visible(page.getByText(/Este exercício não está contemplado pela prévia/));
+ assert.equal(await page.getByRole("button",{name:"Calcular prévia CBS e IBS",exact:true}).count(),0);
+ await page.getByLabel("Data prevista de registro DI/Duimp",{exact:true}).fill("2026-12-31");
+ await visible(page.getByRole("button",{name:"Calcular importação",exact:true}));
+ assert.equal(await page.getByRole("heading",{name:"Prévia da reforma tributária 2027"}).count(),0);
+ console.log("BROWSER PASS 2027 preview: explicit inputs, real arithmetic, mobile, no official save/PDF, reset and 2026 return");
  // Check the real deployed public health only; no mutation or auth test on production.
  const health=await fetch("https://importafacil-gamma.vercel.app/api/health/database",{signal:AbortSignal.timeout(15000)});
  assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
  console.log("PRODUCTION PASS database readiness");
 }catch(error){console.error("AUDIT PAGE",await page.locator("body").innerText().catch(()=> "Unavailable"));throw error;}finally{await browser.close();}
+
 
