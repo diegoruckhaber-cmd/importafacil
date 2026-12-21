@@ -23,7 +23,7 @@ export type Item = {
   aeronauticalEligible: TriState;
   mercosurEuPreferenceRequested: TriState;
   mercosurEuOriginProofConfirmed: TriState;
-  mercosurEuPreferentialIiRate: number;
+  mercosurEuPreferentialIiRate: number | null;
   mercosurEuQuotaRequired: TriState;
   mercosurEuQuotaAvailable: TriState;
   ttd: TTD;
@@ -148,7 +148,7 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
       aeronauticalEligible: triState(i.aeronauticalEligible),
       mercosurEuPreferenceRequested: triState(i.mercosurEuPreferenceRequested),
       mercosurEuOriginProofConfirmed: triState(i.mercosurEuOriginProofConfirmed),
-      mercosurEuPreferentialIiRate: num(i.mercosurEuPreferentialIiRate, { max: 100 }),
+      mercosurEuPreferentialIiRate: i.mercosurEuPreferentialIiRate == null ? null : num(i.mercosurEuPreferentialIiRate, { max: 100 }),
       mercosurEuQuotaRequired: triState(i.mercosurEuQuotaRequired),
       mercosurEuQuotaAvailable: triState(i.mercosurEuQuotaAvailable),
       ttd, destination: enumValue(i.destination, ["commercial_resale", "industrialization", "use_consumption"] as const),

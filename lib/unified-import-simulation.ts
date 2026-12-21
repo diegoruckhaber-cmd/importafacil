@@ -191,7 +191,20 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
       if (usesTtd) {
         const benefit = resolveSCBenefit({ ttd: Number(item.ttd) as 77 | 409 | 410, destination: item.destination, ncm: item.ncm, normalOutputICMS: 0, taxableOutput: true, industrializationInSC: item.destination === "industrialization" && item.industrializationInSC === true, preservesOriginalCharacteristics: item.sameNcmPositionAfterFractionation !== false, sameNcmPosition: item.sameNcmPositionAfterFractionation !== false, otherDeferment: false, paragraph23Or24: false, equivalentTaxableEventElection: false });
         if (benefit.decision === "deny") throw new Error(`${item.itemId}: TTD ${item.ttd} não passou na validação jurídica: ${benefit.reasons.join(" ")}`);
-        benefitsByItem[item.itemId] = benefit;
+        // A state-level unresolved entry location cannot authorize an economic
+        // reduction, even if the separate benefit/output resolver finds eligibility.
+        benefitsByItem[item.itemId] = stateDecision?.blockingIssues.includes("import_entry_location")
+          ? {
+              ...benefit,
+              decision: "conditional",
+              importDeferred: false,
+              outputPresumedCredit: false,
+              benefitICMS: null,
+              estimatedSavings: null,
+              reasons: [...benefit.reasons, ...stateDecision.reasons],
+              blockingIssues: [...new Set([...benefit.blockingIssues, ...stateDecision.blockingIssues])],
+            }
+          : benefit;
       }
     }
 

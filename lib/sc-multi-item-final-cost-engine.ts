@@ -107,7 +107,18 @@ export function calculateSCMultiItemFinalCost(input: SCMultiItemFinalCostInput):
       landedCostBeforeBenefit,
       landedCostAfterBenefit,
       landedCostPerUnitAfterBenefit: quantity > 0 ? landedCostAfterBenefit / quantity : landedCostAfterBenefit,
-      taxLines: item.taxLines,
+      // Keep normal calculation/base for audit, but expose only actual import-stage
+      // ICMS in the monetary aliases consumed by totals, credits, UI and PDF.
+      taxLines: {
+        ...item.taxLines,
+        icms: {
+          ...item.taxLines.icms,
+          value: benefit.benefitImportICMS,
+          due: benefit.benefitImportICMS,
+          payable: benefit.benefitImportICMS,
+          ...(benefit.importDeferred ? { displayRate: icmsImportEffectiveRate } : {}),
+        },
+      },
       benefit,
       warnings: benefit.warnings,
       customsValue: item.baseCustomsValue,

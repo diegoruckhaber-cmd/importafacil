@@ -88,7 +88,7 @@ const makeItem = (n: number, margin = 20): Item => ({
   aeronauticalEligible: "",
   mercosurEuPreferenceRequested: "",
   mercosurEuOriginProofConfirmed: "",
-  mercosurEuPreferentialIiRate: 0,
+  mercosurEuPreferentialIiRate: null,
   mercosurEuQuotaRequired: "",
   mercosurEuQuotaAvailable: "",
   ttd: "none",
@@ -265,7 +265,7 @@ export default function SimulationV2Page() {
       aeronauticalEligible: tri(item.aeronauticalEligible),
       mercosurEuPreferenceRequested: tri(item.mercosurEuPreferenceRequested),
       mercosurEuOriginProofConfirmed: tri(item.mercosurEuOriginProofConfirmed),
-      mercosurEuPreferentialIiRate: item.mercosurEuPreferentialIiRate,
+      mercosurEuPreferentialIiRate: item.mercosurEuPreferentialIiRate ?? undefined,
       mercosurEuQuotaRequired: tri(item.mercosurEuQuotaRequired),
       mercosurEuQuotaAvailable: tri(item.mercosurEuQuotaAvailable),
       ttd: isSC ? item.ttd : "none",
@@ -731,7 +731,9 @@ export default function SimulationV2Page() {
                           <option value="no">Não disponível</option>
                         </select>
                       </Field>
-                      <ItemNum label="II preferencial final %" step={0.1} max={100} value={item.mercosurEuPreferentialIiRate} set={(value) => update(item.id, "mercosurEuPreferentialIiRate", value)} />
+                      <Field label="II preferencial final %" hint="Informe a alíquota aplicável; zero somente quando confirmado.">
+                        <OptionalRateInput value={item.mercosurEuPreferentialIiRate} onChange={(value) => update(item.id, "mercosurEuPreferentialIiRate", value)} />
+                      </Field>
                       <Field label="Cota tarifária aplicável?">
                         <select value={item.mercosurEuQuotaRequired} onChange={(e) => update(item.id, "mercosurEuQuotaRequired", e.target.value as TriState)}>
                           <option value="">Não informado</option>
@@ -1226,6 +1228,29 @@ function Num({
 
 function Text({ label, hint, value, set }: { label: string; hint?: string; value: string; set: (value: string) => void }) {
   return <Field label={label} hint={hint}><input value={value} onChange={(e) => set(e.target.value)} /></Field>;
+}
+
+// Optional preferential rate: blank and explicit zero have different meanings.
+// Keep the existing text/decimal input convention and do not insert native spinners.
+function OptionalRateInput({ value, onChange }: { value: number | null; onChange: (value: number | null) => void }) {
+  const format = (rate: number | null) => rate == null ? "" : String(rate).replace(".", ",");
+  const [draft, setDraft] = useState(() => format(value));
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setDraft(format(value)); }, [value]);
+  return (
+    <input type="text" inputMode="decimal" placeholder="A validar" value={draft}
+      onFocus={() => { editing.current = true; }}
+      onBlur={() => { editing.current = false; setDraft(format(value)); }}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (!/^\d*(?:[.,]\d*)?$/.test(next)) return;
+        if (!/\d/.test(next)) { setDraft(next); onChange(null); return; }
+        const parsed = Number(next.replace(",", "."));
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) return;
+        setDraft(next);
+        onChange(parsed);
+      }} />
+  );
 }
 
 function ItemNum({
