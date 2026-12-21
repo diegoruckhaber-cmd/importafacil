@@ -98,7 +98,53 @@ function requireJurisdiction(destinationUf: string) {
   throw new Error(`UF ${destinationUf || "não informada"} não homologada para cálculo estadual. UFs ativas nesta versão: ${homologated}.`);
 }
 
-export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationInput) {
+/** Sum the 15V quantities across the entire operation (not separately per NCM). */
+export function resolveVehicleQuotaTotal(items: UnifiedImportItemInput[]) {
+  return items.filter(item =>
+    isMercosurEuVehicleQuotaNcm(item.ncm) && isEuropeanUnionOrigin(item.origin) &&
+    item.mercosurEuPreferenceRequested === true && item.mercosurEuOriginProofConfirmed === true &&
+    item.mercosurEuVehicleQuotaAuthorized === true && item.mercosurEuQuotaRequired !== false &&
+    item.mercosurEuQuotaAvailable !== false
+  ).reduce((sum, item) => sum + Number(item.quantity), 0);
+}
+
+/** II can be resolved independently while IPI is pending. Call only with resolved II. */
+export function applyMercosurEuFederalPreference(date: string, item: UnifiedImportItemInput, federal: ReturnType<typeof resolveFederalTaxes>, vehicleQuotaTotal: number) {
+  const mercosurEuPreference = resolveMercosurEuImportPreference({
+    date,
+    ncm: item.ncm,
+    originCountry: item.origin,
+    standardIiRate: federal.iiRate!,
+    standardIiTreatment: federal.ii.treatment,
+    quantity: Number(item.quantity),
+    vehicleQuotaTotal,
+    preferenceRequested: item.mercosurEuPreferenceRequested,
+    originProofConfirmed: item.mercosurEuOriginProofConfirmed,
+    preferentialIiRate: item.mercosurEuPreferentialIiRate,
+    quotaRequired: item.mercosurEuQuotaRequired,
+    quotaAvailable: item.mercosurEuQuotaAvailable,
+    vehicleQuotaAuthorized: item.mercosurEuVehicleQuotaAuthorized,
+  });
+  const effectiveFederal = mercosurEuPreference.appliedPreference
+    ? {
+        ...federal,
+        iiRate: mercosurEuPreference.effectiveIiRate,
+        ii: {
+          ...federal.ii,
+          rate: mercosurEuPreference.effectiveIiRate,
+          automatic: false,
+          treatment: mercosurEuPreference.vehicle15V ? "MERCOSUR_EU_VEHICLE_15V" : "MERCOSUR_EU_PREFERENCE",
+          ...(mercosurEuPreference.vehicle15V ? { legalBasis: mercosurEuPreference.vehicle15V.legalBasis, sourceUrl: mercosurEuPreference.vehicle15V.sourceUrl } : {}),
+          source: mercosurEuPreference.source,
+          warnings: [...federal.ii.warnings, ...mercosurEuPreference.warnings],
+        },
+        warnings: [...federal.warnings, ...mercosurEuPreference.warnings],
+      }
+    : { ...federal, warnings: [...federal.warnings, ...mercosurEuPreference.warnings] };
+  return { ...effectiveFederal, mercosurEuPreference };
+}
+
+export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationInput, context?: { vehicleQuotaTotal?: number }) {
   requireSupportedImportTaxDate(input.date);
   const destinationUf = normalizeUf(input.destinationUf);
   if (!/^[A-Z]{2}$/.test(destinationUf)) throw new Error("Informe uma UF válida com 2 letras.");
@@ -144,46 +190,12 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
 
   const additionalCharges = resolveImportAdditionalCharges({ freightBrl, transportMode: input.transportMode ?? "not_informed", declarationType: input.declarationType ?? "di", additions: Math.max(1, Math.floor(Number(input.additions ?? normalizedItems.length))) });
   const benefitsByItem: Record<string, SCBenefitResolution> = {};
-  const vehicleQuotaTotal = normalizedItems.filter(item =>
-    isMercosurEuVehicleQuotaNcm(item.ncm) && isEuropeanUnionOrigin(item.origin) &&
-    item.mercosurEuPreferenceRequested === true && item.mercosurEuOriginProofConfirmed === true &&
-    item.mercosurEuVehicleQuotaAuthorized === true && item.mercosurEuQuotaRequired !== false &&
-    item.mercosurEuQuotaAvailable !== false
-  ).reduce((sum, item) => sum + item.quantity, 0);
+  const vehicleQuotaTotal = Math.max(resolveVehicleQuotaTotal(normalizedItems), context?.vehicleQuotaTotal ?? 0);
   const itemResolutions = normalizedItems.map((item, index) => {
     const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, aeronauticalEligible: item.aeronauticalEligible });
     assertFederalResolved(item.itemId, federal);
-    const mercosurEuPreference = resolveMercosurEuImportPreference({
-      date: input.date,
-      ncm: item.ncm,
-      originCountry: item.origin,
-      standardIiRate: federal.iiRate!,
-      standardIiTreatment: federal.ii.treatment,
-      quantity: item.quantity,
-      vehicleQuotaTotal,
-      preferenceRequested: item.mercosurEuPreferenceRequested,
-      originProofConfirmed: item.mercosurEuOriginProofConfirmed,
-      preferentialIiRate: item.mercosurEuPreferentialIiRate,
-      quotaRequired: item.mercosurEuQuotaRequired,
-      quotaAvailable: item.mercosurEuQuotaAvailable,
-      vehicleQuotaAuthorized: item.mercosurEuVehicleQuotaAuthorized,
-    });
-    const effectiveFederal = mercosurEuPreference.appliedPreference
-      ? {
-          ...federal,
-          iiRate: mercosurEuPreference.effectiveIiRate,
-          ii: {
-            ...federal.ii,
-            rate: mercosurEuPreference.effectiveIiRate,
-            automatic: false,
-            treatment: mercosurEuPreference.vehicle15V ? "MERCOSUR_EU_VEHICLE_15V" : "MERCOSUR_EU_PREFERENCE",
-            ...(mercosurEuPreference.vehicle15V ? { legalBasis: mercosurEuPreference.vehicle15V.legalBasis, sourceUrl: mercosurEuPreference.vehicle15V.sourceUrl } : {}),
-            source: mercosurEuPreference.source,
-            warnings: [...federal.ii.warnings, ...mercosurEuPreference.warnings],
-          },
-          warnings: [...federal.warnings, ...mercosurEuPreference.warnings],
-        }
-      : { ...federal, warnings: [...federal.warnings, ...mercosurEuPreference.warnings] };
+    const effectiveFederal = applyMercosurEuFederalPreference(input.date, item, federal, vehicleQuotaTotal);
+    const { mercosurEuPreference } = effectiveFederal;
 
     const merchandiseValueBrl = merchandiseValues[index];
     const freightShare = freightBrl > 0 ? item.weightKg / totalWeightKg : 0;
