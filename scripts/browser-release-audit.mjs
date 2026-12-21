@@ -270,7 +270,7 @@ try{
  const selectAuto=(name)=>auto.locator("label").filter({hasText:name}).locator("select");
  await selectAuto("Propulsão").selectOption("gasoline");
  await selectAuto("Eficiência energética").selectOption("neither");
- await auto.locator('input[type="number"]').fill("120");
+ await auto.getByPlaceholder("kW").fill("120");
  await selectAuto("Segurança veicular").selectOption("no");
  await selectAuto("Reciclabilidade").selectOption("neither");
  await page.locator("#advanced-ITEM-001 summary").click();
@@ -287,7 +287,7 @@ try{
  assert.ok(calculatedVehicle.summary,JSON.stringify(calculatedVehicle.issues));
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+5),"automotive mobile form overflows");
- await auto.locator('input[type="number"]').fill("130");
+ await auto.getByPlaceholder("kW").fill("130");
  assert.equal(await selectAuto("Enquadramento documental confirmado?").inputValue(),"","technical changes invalidate confirmation");
  console.log("BROWSER PASS automotive IPI form, documented criteria, actual server calculation and reconfirmation");
  // Check the real deployed public health only; no mutation or auth test on production.
