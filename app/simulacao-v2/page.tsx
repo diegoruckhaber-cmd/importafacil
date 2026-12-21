@@ -88,7 +88,7 @@ const makeItem = (n: number, margin = 20): Item => ({
   aeronauticalEligible: "",
   mercosurEuPreferenceRequested: "",
   mercosurEuOriginProofConfirmed: "",
-  mercosurEuPreferentialIiRate: 0,
+  mercosurEuPreferentialIiRate: null,
   mercosurEuQuotaRequired: "",
   mercosurEuQuotaAvailable: "",
   ttd: "none",
@@ -265,7 +265,7 @@ export default function SimulationV2Page() {
       aeronauticalEligible: tri(item.aeronauticalEligible),
       mercosurEuPreferenceRequested: tri(item.mercosurEuPreferenceRequested),
       mercosurEuOriginProofConfirmed: tri(item.mercosurEuOriginProofConfirmed),
-      mercosurEuPreferentialIiRate: item.mercosurEuPreferentialIiRate,
+      mercosurEuPreferentialIiRate: item.mercosurEuPreferentialIiRate ?? undefined,
       mercosurEuQuotaRequired: tri(item.mercosurEuQuotaRequired),
       mercosurEuQuotaAvailable: tri(item.mercosurEuQuotaAvailable),
       ttd: isSC ? item.ttd : "none",
@@ -731,7 +731,9 @@ export default function SimulationV2Page() {
                           <option value="no">Não disponível</option>
                         </select>
                       </Field>
-                      <ItemNum label="II preferencial final %" step={0.1} max={100} value={item.mercosurEuPreferentialIiRate} set={(value) => update(item.id, "mercosurEuPreferentialIiRate", value)} />
+                      <Field label="II preferencial final %" hint="Informe a alíquota aplicável; zero somente quando confirmado.">
+                        <input type="number" min={0} max={100} step="any" inputMode="decimal" placeholder="A validar" value={item.mercosurEuPreferentialIiRate ?? ""} onChange={(e) => update(item.id, "mercosurEuPreferentialIiRate", Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : null)} />
+                      </Field>
                       <Field label="Cota tarifária aplicável?">
                         <select value={item.mercosurEuQuotaRequired} onChange={(e) => update(item.id, "mercosurEuQuotaRequired", e.target.value as TriState)}>
                           <option value="">Não informado</option>
