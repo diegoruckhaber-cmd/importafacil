@@ -1,12 +1,12 @@
-import { assessImportTaxDate, importTaxDateMessage, currentBrazilCalendarDate } from "../../../lib/import-tax-period";
+import { assessImportTaxDate, importTaxDateMessage, currentBrazilCalendarDate } from "../../../lib/import-tax-period.ts";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { executeOfficialSimulationV2 } from "../../../lib/server-simulation-v2";
-import { persistOfficialSimulation, SimulationPersistenceError } from "../../../lib/server-simulation-persistence";
-import { createOperationalRequest, type OperationalRequest } from "../../../lib/operational-request";
-import { calculateUnifiedImportSimulation } from "../../../lib/unified-import-simulation";
-import { normalizeSCRequest } from "../../../lib/sc-request";
-import { calculate, SimulationInput } from "../../../lib/calculator";
+import { executeOfficialSimulationV2 } from "../../../lib/server-simulation-v2.ts";
+import { persistOfficialSimulation, SimulationPersistenceError } from "../../../lib/server-simulation-persistence.ts";
+import { createOperationalRequest, type OperationalRequest } from "../../../lib/operational-request.ts";
+import { calculateUnifiedImportSimulation } from "../../../lib/unified-import-simulation.ts";
+import { normalizeSCRequest } from "../../../lib/sc-request.ts";
+import { calculate, type SimulationInput } from "../../../lib/calculator.ts";
 
 function clientForToken(accessToken: string) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
