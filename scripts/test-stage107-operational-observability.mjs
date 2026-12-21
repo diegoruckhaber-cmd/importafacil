@@ -1,7 +1,6 @@
 /** Stage 107: no real customer/account, payments or database writes. */
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { tsImport } from "tsx/esm/api";
 import { randomUUID } from "node:crypto";
 import { buildSimulationV2Telemetry, emitSimulationV2Telemetry } from "../lib/simulation-v2-observability.ts";
 import { createOperationalRequest } from "../lib/operational-request.ts";
@@ -68,9 +67,9 @@ try {
     persistenceMode="quota";assert.deepEqual(await persistOfficialSimulation(user.id,sensitive,{},{total:1},requestId),{limited:true});
     persistenceMode="replay";assert.equal((await persistOfficialSimulation(user.id,sensitive,{},{total:1},requestId)).replayed,true);assert.equal(lastSave.p_request_id,requestId);
 
-    const simulations=await tsImport("../app/api/simulations/route.ts",import.meta.url);
-    const calculate=await tsImport("../app/api/simulation-v2/route.ts",import.meta.url);
-    const subscription=await tsImport("../app/api/subscription/route.ts",import.meta.url);
+    const simulations=await import("../app/api/simulations/route.ts");
+    const calculate=await import("../app/api/simulation-v2/route.ts");
+    const subscription=await import("../app/api/subscription/route.ts");
     const headers={Authorization:"Bearer synthetic-token","Content-Type":"application/json",[SUPPORT_TRACE_HEADER]:requestId};
     function check(r,event,status,reason,level){
       assert.equal(r.status,status);
