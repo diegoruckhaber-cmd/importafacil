@@ -1,3 +1,4 @@
+import type { AutomotiveContributionContext } from "./automotive-contributions-2026.ts";
 import type { AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import type { SavedSimulationRecord } from "./simulation-record.ts";
 
@@ -21,6 +22,7 @@ export type Item = {
   ipiExCode: string;
   ipiBaseConfirmed: boolean;
   automotiveIpi?: AutomotiveIpiContext;
+  automotiveContribution?: AutomotiveContributionContext;
   iiQuotaConfirmed: TriState;
   aeronauticalEligible: TriState;
   mercosurEuPreferenceRequested: TriState;
@@ -98,7 +100,7 @@ const OPERATION_KEYS = [
 ] as const;
 const ITEM_KEYS = [
   "itemId", "name", "ncm", "origin", "quantity", "weightKg", "volumeM3", "fobUnit", "icms",
-  "exporter", "iiExCode", "ipiExCode", "ipiBaseConfirmed", "automotiveIpi", "iiQuotaConfirmed", "aeronauticalEligible",
+  "exporter", "iiExCode", "ipiExCode", "ipiBaseConfirmed", "automotiveIpi", "automotiveContribution", "iiQuotaConfirmed", "aeronauticalEligible",
   "mercosurEuPreferenceRequested", "mercosurEuOriginProofConfirmed", "mercosurEuPreferentialIiRate",
   "mercosurEuQuotaRequired", "mercosurEuQuotaAvailable", "mercosurEuVehicleQuotaAuthorized", "ttd", "destination",
   "validConcession", "importEntryInSC", "industrializationInSC", "sameNcmPositionAfterFractionation",
@@ -155,6 +157,15 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
         ...(a.recyclability !== undefined ? {recyclability: enumValue(a.recyclability, ["item17","item18","neither"] as const)} : {}),
       };
     }
+    if (i.automotiveContribution !== undefined) {
+      const c = object(i.automotiveContribution);
+      keys(c,["additionalCofins","cargoEligible","reductionTreatment","creditBeneficiary"]);
+      if (c.additionalCofins !== undefined) enumValue(c.additionalCofins,["applies","not_applies"] as const);
+      if (c.cargoEligible !== undefined) bool(c.cargoEligible);
+      if (c.reductionTreatment !== undefined) enumValue(c.reductionTreatment,["statutory","lc224"] as const);
+      if (c.creditBeneficiary !== undefined) enumValue(c.creditBeneficiary,["own_importer","account_order_beneficiary","not_entitled"] as const);
+    }
+    // Specific fiscal confirmations do not transfer to a new operation.
     return {
       id, name: str(i.name), ncm, origin,
       quantity: num(i.quantity, { positive: true }),
@@ -198,4 +209,5 @@ export function canDuplicateSimulation(source: CopySource): boolean {
   try { restoreSimulationDraft(source); return true; } catch { return false; }
 }
 export const isSimulationRecordId = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
 
