@@ -1,4 +1,5 @@
 import { requireSupportedImportTaxDate } from "./import-tax-period.ts";
+import { assessImportDeclaration, defaultImportDeclaration, importDeclarationMessage, requiresDuimp, estimateDuimpSiscomexFee } from "./import-declaration-period.ts";
 import { calculateSCMultiItemFinalCost } from "./sc-multi-item-final-cost-engine.ts";
 import { decideSCItem } from "./sc-decision-engine.ts";
 import { resolveSCBenefit, type SCBenefitResolution } from "./sc-benefit-resolution.ts";
@@ -150,6 +151,9 @@ export function applyMercosurEuFederalPreference(date: string, item: UnifiedImpo
 
 export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationInput, context?: { vehicleQuotaTotal?: number }) {
   requireSupportedImportTaxDate(input.date);
+  const declarationStatus = assessImportDeclaration(input.date,input.declarationType);
+  if(declarationStatus!=="supported") throw new Error(importDeclarationMessage(declarationStatus));
+  const declarationType = input.declarationType ?? defaultImportDeclaration(input.date);
   const destinationUf = normalizeUf(input.destinationUf);
   if (!/^[A-Z]{2}$/.test(destinationUf)) throw new Error("Informe uma UF válida com 2 letras.");
   const jurisdiction = requireJurisdiction(destinationUf);
@@ -192,7 +196,14 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   if (insuranceBrl > 0 && totalMerchandiseValue <= 0) throw new Error("O valor FOB total das mercadorias deve ser positivo para ratear o seguro internacional.");
   if (freightBrl > 0 && totalWeightKg <= 0) throw new Error("O peso líquido total deve ser positivo para ratear o frete internacional.");
 
-  const additionalCharges = resolveImportAdditionalCharges({ freightBrl, transportMode: input.transportMode ?? "not_informed", declarationType: input.declarationType ?? "di", additions: Math.max(1, Math.floor(Number(input.additions ?? normalizedItems.length))) });
+  const estimatedAdditions = Math.max(1, Math.floor(Number(input.additions ?? normalizedItems.length)));
+  const legacyCharges = resolveImportAdditionalCharges({ freightBrl, transportMode: input.transportMode ?? "not_informed", declarationType, additions: estimatedAdditions });
+  const currentDuimp = requiresDuimp(input.date) && declarationType==="duimp";
+  const additionalCharges = currentDuimp ? {
+    ...legacyCharges,
+    siscomexBrl: estimateDuimpSiscomexFee(estimatedAdditions),
+    warnings: [...legacyCharges.warnings.filter(w=>w!=="Taxa Siscomex da DI não aplicada ao cenário Duimp."), "Taxa Siscomex DUIMP estimada pelas adições informadas (na interface, uma por item). Agrupamento real depende do Portal Único; confira a aba Resumo."],
+  } : {...legacyCharges,warnings:[...legacyCharges.warnings,"Taxa Siscomex anterior ao corte de 11/12/2026 segue cálculo legado, não homologado para recálculo histórico; conferir o valor efetivo antes de usar o custo."]};
   const benefitsByItem: Record<string, SCBenefitResolution> = {};
   const vehicleQuotaTotal = Math.max(resolveVehicleQuotaTotal(normalizedItems), context?.vehicleQuotaTotal ?? 0);
   const itemResolutions = normalizedItems.map((item, index) => {
@@ -246,7 +257,7 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   addExpense({ id: "FREIGHT", description: "Frete internacional", amount: freightBrl, treatment: "customs_base", allocation: "weight" });
   addExpense({ id: "INSURANCE", description: "Seguro internacional", amount: insuranceBrl, treatment: "customs_base", allocation: "item_value" });
   addExpense({ id: "AFRMM", description: "AFRMM/TUM — base ICMS importação", amount: additionalCharges.afrmmBrl, treatment: "icms_import_base", allocation: "item_value", note: "8% sobre a remuneração do transporte aquaviário quando aplicável." });
-  addExpense({ id: "SISCOMEX", description: "Taxa de Utilização do Siscomex — base ICMS importação", amount: additionalCharges.siscomexBrl, treatment: "icms_import_base", allocation: "item_value", note: "R$ 185 por DI + R$ 29,50 por adição." });
+  addExpense({ id: "SISCOMEX", description: "Taxa de Utilização do Siscomex — base ICMS importação", amount: additionalCharges.siscomexBrl, treatment: "icms_import_base", allocation: "item_value", note: currentDuimp ? "Estimativa por adições equivalentes DUIMP, Portaria ME 4.131/2021 e IN RFB 2.024/2021; confirme agrupamento." : "Valor do motor legado; conferir a taxa Siscomex efetiva do documento." });
   addExpense({ id: "STORAGE", description: "Armazenagem", amount: Number(input.storage ?? 0), treatment: "operational_cost", allocation: input.storageAllocation ?? "item_value" });
   addExpense({ id: "OTHER", description: "Outras despesas", amount: Number(input.otherBrl ?? 0), treatment: "operational_cost", allocation: input.otherAllocation ?? "item_value" });
   for (const expense of input.expenses ?? []) addExpense(expense);
@@ -309,7 +320,7 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
     engine: "unified-multi-item-v1",
     federalEngine: "authoritative-federal-v2",
     jurisdiction: { destinationUf, stateEngine: jurisdiction.stateEngine, status: "homologated", scope: jurisdiction.scope, homologatedUfs },
-    operation: { date: input.date, destinationUf, exchange, freightUsd: Number(input.freight ?? 0), insuranceUsd: Number(input.insurance ?? 0), transportMode: input.transportMode ?? "not_informed", declarationType: input.declarationType ?? "di", itemCount: normalizedItems.length, importCharges: { afrmmRate: additionalCharges.afrmmRate * 100, afrmmBrl: additionalCharges.afrmmBrl, siscomexBrl: additionalCharges.siscomexBrl } },
+    operation: { date: input.date, destinationUf, exchange, freightUsd: Number(input.freight ?? 0), insuranceUsd: Number(input.insurance ?? 0), transportMode: input.transportMode ?? "not_informed", declarationType, itemCount: normalizedItems.length, importCharges: { afrmmRate: additionalCharges.afrmmRate * 100, afrmmBrl: additionalCharges.afrmmBrl, siscomexBrl: additionalCharges.siscomexBrl } },
     items,
     calculation: { ...calculation, items: calculationItems, defenseCommercialBrl, totalLandedCostIncludingDefense },
     warnings: [...new Set([...calculation.warnings, ...additionalCharges.warnings, ...itemResolutions.flatMap((item) => item.state.decisionReasons)])],
