@@ -57,7 +57,7 @@ const catalog = [...tractors,...cars].map(ncm=>({ ncm, federal:resolveFederalTax
 console.log("STAGE108_CATALOG "+JSON.stringify(catalog.map(({ncm,federal})=>({ncm,ii:federal.iiRate,iiStatus:federal.ii.status,iiTreatment:federal.ii.treatment,ipiStatus:federal.ipi.status}))));
 const resolved = catalog.find(({federal})=>federal.ii.status==="resolved" && federal.ipi.status==="resolved" && federal.iiRate>0 && ["TEC","BRAZIL_APPLIED"].includes(federal.ii.treatment));
 assert.ok(resolved,"at least one 15V line in current catalog with resolved II and IPI");
-const testedVehicle={...vehicle,ncm:resolved.ncm};
+const testedVehicle={...vehicle,ncm:resolved.ncm,automotiveContribution:{additionalCofins:"not_applies",reductionTreatment:"lc224",creditBeneficiary:"own_importer"}};
 const run=(v)=>executeOfficialSimulationV2({...operation,items:[{...testedVehicle,...v}]});
 const normal=run({mercosurEuPreferentialIiRate:0,mercosurEuQuotaRequired:false});
 const authorized=run({mercosurEuVehicleQuotaAuthorized:true,mercosurEuPreferentialIiRate:0});
@@ -86,3 +86,4 @@ const copy=restoreSimulationDraft({name:"Estudo",input:{...operation,items:[{...
 assert.equal(copy.items[0].mercosurEuVehicleQuotaAuthorized,"","new operation must reconfirm license");
 console.log("STAGE108_VEHICLE_15V "+JSON.stringify({ncm:resolved.ncm,carIi:blockedCar.items[0].federal.iiRate,carIpiStatus:blockedCar.items[0].federal.ipi.status,normal:{rate:normal.items[0].federal.iiRate,ii:n.iiBrl,gross:n.grossDisbursementBrl},inQuota:{rate:authorized.items[0].federal.iiRate,ii:a.iiBrl,gross:a.grossDisbursementBrl},quotaNcms:13,sharedQuota:21333}));
 console.log("PASS 15V: thirteen NCMs, origin, license, date, lesser base, truncation, no manual bypass, cumulative quota guard, V2 and duplication");
+
