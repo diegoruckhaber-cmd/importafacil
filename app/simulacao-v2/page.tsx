@@ -9,6 +9,8 @@ import { supabase, supabaseUrl } from "../../lib/supabase";
 import { BRAZILIAN_UFS } from "../../lib/state-jurisdiction-registry";
 import { SIMULATOR_FIELD_GUIDANCE as HELP } from "../../lib/simulator-field-guidance";
 import MobileBottomNav from "../components/MobileBottomNav";
+import Reform2027ImportPreview from "../components/Reform2027ImportPreview";
+import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
 import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelector";
@@ -468,6 +470,8 @@ export default function SimulationV2Page() {
 
   const status = (result?.status || "calculated") as Status;
   const resultStyle = statusStyle[status];
+  const futureTaxYear = assessImportTaxDate(date) === "tax_regime_2027_not_homologated";
+  const changeImportDate = (value:string) => { setDate(value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined, automotiveContribution: undefined }))); invalidate(); };
 
   if (copyState === "checking" || copyState === "loading") return <main className="productLoading" role="status">Carregando premissas da simulação...</main>;
   if (copyState === "error") return <main className="productContentPage"><div className="productLocked" role="alert"><h1>Não foi possível duplicar a simulação.</h1><p>{copyError}</p><div className="productPageActions"><button type="button" className="secondaryBtn" onClick={() => setCopyAttempt(current => current + 1)}>Tentar novamente</button><a className="secondaryBtn" href="/dashboard">Voltar ao painel</a><a className="primaryBtn" href="/simulacao-v2">Iniciar nova simulação</a></div></div></main>;
@@ -491,15 +495,15 @@ export default function SimulationV2Page() {
           <div className="simulatorHeroCopy">
             <div className="eyebrow dark">NOVA SIMULAÇÃO</div>
             <h1 id="simulator-title">Nova simulação de importação</h1>
-            <p>Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação.</p>
-            <div className="simulatorProgress" aria-label="Etapas da simulação">
+            <p>{futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
+            {!futureTaxYear && <div className="simulatorProgress" aria-label="Etapas da simulação">
               <div className="simulatorProgressStep active"><span>1</span><b>Operação</b></div>
               <div className="simulatorProgressStep"><span>2</span><b>Mercadoria</b></div>
               <div className="simulatorProgressStep"><span>3</span><b>Custos</b></div>
               <div className="simulatorProgressStep"><span>4</span><b>Revisão</b></div>
-            </div>
+            </div>}
           </div>
-          <div className="simulatorHeroCard">
+          {!futureTaxYear && <div className="simulatorHeroCard">
             <div className="simulatorHeroCardTitle">
               <span className="simulatorHeroIcon" aria-hidden="true">▦</span>
               <div><small>RESUMO ESTIMADO</small><b>{name || "Nova simulação"}</b></div>
@@ -507,7 +511,7 @@ export default function SimulationV2Page() {
             <div className="simHeroMetric"><span>Mercadorias</span><strong>{money(merchandise)}</strong></div>
             <div className="simHeroMetric"><span>Destino</span><strong>{destinationUf} · {UF_NAMES[destinationUf]}</strong></div>
             <div className="simHeroMetric"><span>Itens</span><strong>{items.length}</strong></div>
-          </div>
+          </div>}
         </div>
       </section>
 
@@ -517,6 +521,16 @@ export default function SimulationV2Page() {
         <b>Cópia editável carregada</b><p style={{ marginBottom: 8 }}>As premissas e a data originais foram copiadas. Revise os dados e tratamentos fiscais, recalcule e salve como um novo estudo. O registro original permanece intacto.</p><a href={`/simulacao/${copiedFrom}`} style={{ color: "#2b65f7", fontWeight: 700 }}>Ver estudo original</a>
       </div>}
 
+      {futureTaxYear ? <>
+        <section className="card" style={{marginBottom:18}}>
+          <h2>Data da operação</h2>
+          <div className="fields" style={{maxWidth:360}}>
+            <Field label="Data prevista de registro DI/Duimp"><input aria-label="Data prevista de registro DI/Duimp" type="date" value={date} onChange={e=>changeImportDate(e.target.value)}/></Field>
+          </div>
+          <p style={{fontSize:13}}>Cálculo oficial integral não homologado para datas a partir de 01/01/2027. Altere a data para retornar ao motor anterior, se corresponder à operação real.</p>
+        </section>
+        <Reform2027ImportPreview key={date} registrationDate={date}/>
+      </> : <>
       <aside className="simulatorGuide" aria-label="Como preencher a simulação">
         <div>
           <div className="eyebrow dark">COMO PREENCHER</div>
@@ -551,7 +565,7 @@ export default function SimulationV2Page() {
 
         <div className="fields four">
           <Field label="Nome do pré-estudo"><input value={name} onChange={(e) => { setName(e.target.value); invalidate(); }} /></Field>
-          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined, automotiveContribution: undefined }))); invalidate(); }} /></Field>
+          <Field label="Data"><input type="date" value={date} onChange={e=>changeImportDate(e.target.value)} /></Field>
           <Field label="UF de destino" hint={HELP.destinationUf}>
             <select
               aria-label="UF de destino"
@@ -617,6 +631,7 @@ export default function SimulationV2Page() {
           </Field>
         </div>
 
+        {date.startsWith("2026-12") && <p style={{fontSize:13,marginTop:14,color:"#344054"}}>Operações com registro em 2026 e liberação ou faturamento em 2027 exigem análise separada, inclusive da regra do art. 408 da LC 214/2025. Este motor ainda não calcula a virada de exercício.</p>}
         <div
           data-state-scope={isSC ? "full" : "general_rate_only"}
           style={{
@@ -1089,6 +1104,8 @@ export default function SimulationV2Page() {
         </section>
       )}
 
+      </>}
+
       </div>
       <MobileBottomNav active="simulate" />
       <footer className="simulatorFooter">
@@ -1415,5 +1432,6 @@ function ItemNum({
 function Check({ label, checked, set }: { label: string; checked: boolean; set: (value: boolean) => void }) {
   return <label><input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />{label}</label>;
 }
+
 
 

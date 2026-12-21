@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import {calculateReform2027ImportPreview as preview,emptyReform2027Amounts,REFORM_2027_BASE_FIELDS as fields,REFORM_2027_RATES as rates} from "../lib/reform-2027-import-preview.ts";
+import {assessImportTaxDate,requireSupportedImportTaxDate} from "../lib/import-tax-period.ts";
+import {executeOfficialSimulationV2} from "../lib/server-simulation-v2.ts";
+const allZero=Object.fromEntries(fields.map(f=>[f.key,"0"]));
+const input={registrationDate:"2027-01-15",releaseDate:"2027-01-18",ncm:"32081020",classificationConfirmed:true,amounts:{...allZero,customsValue:"100000",ii:"14000",siscomex:"200",afrmm:"800"}};
+const result=preview(input);
+assert.equal(result.status,"preview");
+assert.equal(result.official,false);
+assert.equal(result.baseBrl,115000);
+assert.equal(result.cbsBrl,11960);
+assert.equal(result.ibsStateBrl,57.5);
+assert.equal(result.ibsMunicipalBrl,57.5);
+assert.equal(result.ibsBrl,115);
+assert.equal(result.totalCbsIbsBrl,12075);
+assert.equal(rates.referenceCbsPercent,10.5);assert.equal(rates.cbsPercent,10.4);
+assert.equal(rates.ibsStatePercent+rates.ibsMunicipalPercent,.1);
+const allComponents={...input,amounts:Object.fromEntries(fields.map((f,i)=>[f.key,String((i+1)*1000)]))};
+const all=preview(allComponents);
+assert.equal(all.status,"preview");
+assert.equal(all.baseBrl,55000);
+assert.equal(all.cbsBrl,5720);
+assert.equal(all.ibsBrl,55);
+for(const f of fields){
+ const missing=preview({...input,amounts:{...input.amounts,[f.key]:""}});
+ assert.equal(missing.status,"requires_input",f.key);
+ assert.ok(!("totalCbsIbsBrl" in missing),f.key);
+}
+for(const x of ["-1","1e3","1.000,00","1.005","NaN","Infinity","10000000001","",null,0]) assert.equal(preview({...input,amounts:{...input.amounts,ii:x}}).status,"requires_input",String(x));
+for(const x of ["ipi","icms","iss","pis","cofins","freight","storage"]) assert.equal(preview({...input,amounts:{...input.amounts,[x]:"100"}}).status,"requires_input",x);
+assert.equal(preview({...input,amounts:{...input.amounts,customsValue:"0"}}).status,"requires_input");
+assert.equal(preview({...input,classificationConfirmed:false}).status,"requires_input");
+assert.equal(preview({...input,classificationConfirmed:"true"}).status,"requires_input");
+assert.equal(preview({...input,ncm:"000"}).status,"requires_input");
+assert.equal(preview({...input,registrationDate:"2026-12-31"}).status,"out_of_scope");
+assert.equal(preview({...input,registrationDate:"2027-12-31",releaseDate:"2028-01-01"}).status,"out_of_scope");
+assert.equal(preview({...input,registrationDate:"2028-01-01",releaseDate:"2028-01-01"}).status,"out_of_scope");
+assert.equal(preview({...input,releaseDate:"2027-02-29"}).status,"requires_input");
+assert.equal(preview({...input,releaseDate:"2027-01-14"}).status,"requires_input");
+assert.equal(preview({...input,registrationDate:"2027-01-01",releaseDate:"2027-01-01"}).status,"preview");
+assert.equal(preview({...input,registrationDate:"2027-12-31",releaseDate:"2027-12-31"}).status,"preview");
+const tiny=preview({...input,amounts:{...allZero,customsValue:"10,01"}});
+assert.equal(tiny.baseBrl,10.01); assert.equal(tiny.cbsBrl,1.04); assert.equal(tiny.ibsStateBrl,.01);assert.equal(tiny.ibsMunicipalBrl,.01); assert.equal(tiny.totalCbsIbsBrl,1.06);
+assert.ok(Object.values(emptyReform2027Amounts()).every(s=>s===""),"no implicit zero");
+for(const date of ["2027-01-01","2027-12-31","2028-01-01"]){
+ assert.equal(assessImportTaxDate(date),"tax_regime_2027_not_homologated");
+ assert.throws(()=>requireSupportedImportTaxDate(date),/não estão homologadas/);
+ const official=executeOfficialSimulationV2({date,destinationUf:"SC",exchange:5.5,companyTaxRegime:"lucro-real",items:[{itemId:"ITEM-1",ncm:"32081020",origin:"China",quantity:1,fobUnit:100,icms:17,destination:"commercial_resale"}]});
+ assert.equal(official.status,"blocked");
+ assert.equal(official.summary,null);
+ assert.equal(official.calculation,null);
+ assert.equal(official.completion.consolidatedAvailable,false);
+ assert.ok(official.issues.some(i=>i.code==="tax_regime_2027_not_homologated"));
+}
+assert.equal(assessImportTaxDate("2026-12-31"),"supported");
+console.log("STAGE111_REFORM_PREVIEW "+JSON.stringify(result));
+console.log("PASS 2027 standard CBS/IBS rates, all 10 components, strict dates, explicit scope, exact cent rounding, historical guard and official V2 fail-closed");
