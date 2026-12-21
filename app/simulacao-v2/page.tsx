@@ -11,6 +11,8 @@ import { SIMULATOR_FIELD_GUIDANCE as HELP } from "../../lib/simulator-field-guid
 import MobileBottomNav from "../components/MobileBottomNav";
 import Reform2027ImportPreview from "../components/Reform2027ImportPreview";
 import ReformTransitionPanel from "../components/ReformTransitionPanel";
+import Reform2027SalePreview from "../components/Reform2027SalePreview";
+import { requiresDuimp, defaultImportDeclaration, assessImportDeclaration, importDeclarationMessage, DI_SHUTDOWN_SOURCE, DUIMP_FEE_SOURCE } from "../../lib/import-declaration-period";
 import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
@@ -133,6 +135,7 @@ export default function SimulationV2Page() {
   const [name, setName] = useState("Pré-estudo de importação");
   const [date, setDate] = useState(today);
   const [transitionMode, setTransitionMode] = useState(false);
+  const [saleMode, setSaleMode] = useState(false);
   const [destinationUf, setDestinationUf] = useState("SC");
   const [exchange, setExchange] = useState(5.5);
   const [freight, setFreight] = useState(1200);
@@ -140,7 +143,7 @@ export default function SimulationV2Page() {
   const [storage, setStorage] = useState(3500);
   const [otherBrl, setOtherBrl] = useState(0);
   const [transportMode, setTransportMode] = useState("maritime_long_course");
-  const [declarationType, setDeclarationType] = useState("di");
+  const [declarationType, setDeclarationType] = useState<string>(()=>defaultImportDeclaration(today));
   const [margin, setMargin] = useState(20);
   const [companyTaxRegime, setCompanyTaxRegime] = useState<CompanyRegime>("");
   const [icmsTaxpayer, setIcmsTaxpayer] = useState<TriState>("yes");
@@ -292,6 +295,8 @@ export default function SimulationV2Page() {
 
   function validateInput() {
     const issues: string[] = [];
+    const declarationStatus=assessImportDeclaration(date,declarationType);
+    if(declarationStatus!=="supported") issues.push(importDeclarationMessage(declarationStatus));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push("Informe uma data de importação válida.");
     if (!BRAZILIAN_UFS.includes(destinationUf as (typeof BRAZILIAN_UFS)[number])) issues.push("Selecione uma UF de destino válida.");
     if (!Number.isFinite(exchange) || exchange <= 0) issues.push("O câmbio deve ser maior que zero.");
@@ -497,15 +502,15 @@ export default function SimulationV2Page() {
           <div className="simulatorHeroCopy">
             <div className="eyebrow dark">NOVA SIMULAÇÃO</div>
             <h1 id="simulator-title">Nova simulação de importação</h1>
-            <p>{transitionMode ? "Analise separadamente a importação, o faturamento e os créditos da virada do exercício." : futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
-            {!futureTaxYear && !transitionMode && <div className="simulatorProgress" aria-label="Etapas da simulação">
+            <p>{saleMode ? "Estime o preço comercial e os tributos de saída de uma revenda em 2027." : transitionMode ? "Analise separadamente a importação, o faturamento e os créditos da virada do exercício." : futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
+            {!futureTaxYear && !transitionMode && !saleMode && <div className="simulatorProgress" aria-label="Etapas da simulação">
               <div className="simulatorProgressStep active"><span>1</span><b>Operação</b></div>
               <div className="simulatorProgressStep"><span>2</span><b>Mercadoria</b></div>
               <div className="simulatorProgressStep"><span>3</span><b>Custos</b></div>
               <div className="simulatorProgressStep"><span>4</span><b>Revisão</b></div>
             </div>}
           </div>
-          {!futureTaxYear && !transitionMode && <div className="simulatorHeroCard">
+          {!futureTaxYear && !transitionMode && !saleMode && <div className="simulatorHeroCard">
             <div className="simulatorHeroCardTitle">
               <span className="simulatorHeroIcon" aria-hidden="true">▦</span>
               <div><small>RESUMO ESTIMADO</small><b>{name || "Nova simulação"}</b></div>
@@ -526,13 +531,14 @@ export default function SimulationV2Page() {
       <div style={{background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:16,marginBottom:18}}>
         <strong>Virada de exercício 2026–2027</strong>
         <p style={{fontSize:13,margin:"6px 0 12px"}}>Para registro e liberação em exercícios diferentes, venda em 2027 ou créditos de transição, use a análise separada; não utilize o cálculo oficial anterior para uma operação que atravessa o exercício.</p>
-        <button type="button" className="secondaryBtn" aria-expanded={transitionMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setTransitionMode(current=>!current)}}>{transitionMode?"Voltar à simulação":"Analisar transição 2026–2027"}</button>
+        <button type="button" className="secondaryBtn" aria-expanded={transitionMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setSaleMode(false);setTransitionMode(current=>!current)}}>{transitionMode?"Voltar à simulação":"Analisar transição 2026–2027"}</button>
+        <button type="button" className="secondaryBtn" style={{marginLeft:8,marginTop:8}} aria-expanded={saleMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setTransitionMode(false);setSaleMode(current=>!current)}}>{saleMode?"Voltar à simulação":"Formar preço de venda 2027"}</button>
       </div>
-      {transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
+      {saleMode ? <Reform2027SalePreview/> : transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
         <section className="card" style={{marginBottom:18}}>
           <h2>Data da operação</h2>
           <div className="fields" style={{maxWidth:360}}>
-            <Field label="Data prevista de registro DI/Duimp"><input aria-label="Data prevista de registro DI/Duimp" type="date" value={date} onChange={e=>changeImportDate(e.target.value)}/></Field>
+            <Field label="Data prevista de registro Duimp"><input aria-label="Data prevista de registro Duimp" type="date" value={date} onChange={e=>changeImportDate(e.target.value)}/></Field>
           </div>
           <p style={{fontSize:13}}>Cálculo oficial integral não homologado para datas a partir de 01/01/2027. Altere a data para retornar ao motor anterior, se corresponder à operação real.</p>
         </section>
@@ -631,13 +637,15 @@ export default function SimulationV2Page() {
             </select>
           </Field>
           <Field label="Declaração" hint={HELP.declaration}>
-            <select value={declarationType} onChange={(e) => { setDeclarationType(e.target.value); invalidate(); }}>
-              <option value="di">DI</option>
+            <select aria-label="Declaração" value={declarationType} onChange={(e) => { setDeclarationType(e.target.value); invalidate(); }}>
+              <option value="di" disabled={requiresDuimp(date)}>DI (registro anterior a 11/12/2026)</option>
               <option value="duimp">DUIMP</option>
             </select>
           </Field>
         </div>
 
+        {requiresDuimp(date)&&<p style={{fontSize:13,marginTop:14,color:"#344054"}}>Novos registros somente por DUIMP desde 11/12/2026. <a href={DI_SHUTDOWN_SOURCE} target="_blank" rel="noreferrer">Notícia Siscomex 113/2026</a>. A taxa Siscomex será estimada com uma adição por item; confira o agrupamento efetivo no <a href={DUIMP_FEE_SOURCE} target="_blank" rel="noreferrer">Portal Único</a>. {declarationType==="di"&&<strong role="alert">Selecione DUIMP antes de calcular; a DI da premissa anterior foi preservada.</strong>}</p>}
+        {!requiresDuimp(date)&&<p style={{fontSize:13,marginTop:14,color:"#344054"}}>Para estudos com registro anterior a 11/12/2026, a taxa Siscomex permanece pelo motor legado; confira o valor efetivo antes de utilizar o custo histórico.</p>}
         {date.startsWith("2026-12") && <p style={{fontSize:13,marginTop:14,color:"#344054"}}>Operações com registro em 2026 e liberação ou faturamento em 2027 exigem análise separada, inclusive da regra do art. 408 da LC 214/2025. Este motor ainda não calcula a virada de exercício.</p>}
         <div
           data-state-scope={isSC ? "full" : "general_rate_only"}
