@@ -54,8 +54,12 @@ assert.match(v2Page, /mode\s*:\s*"v2"/);
 assert.match(dashboard, /savedSimulationKind/);
 assert.match(detail, /V2Result/);
 assert.match(report, /Nenhuma alíquota ou benefício é recalculado/);
-assert.match(compare, /compareSavedSimulationV2/);
+assert.match(compare, /compareOfficialScenarios/);
+assert.match(compare, /officialComparisonEligible/);
+assert.match(compare, /Desembolso bruto/);
+assert.match(compare, /Custo econômico líquido/);
 assert.doesNotMatch(report, /calculateUnifiedImportSimulation|resolveFederalTaxes|calculator/);
 assert.doesNotMatch(compare, /calculateUnifiedImportSimulation|resolveFederalTaxes|\/api\/import-scenario-compare/);
 
 console.log("Stage 4 acceptance: OK — V2 persistence, history, report and saved-scenario comparator locked");
+

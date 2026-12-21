@@ -26,10 +26,15 @@ assert.match(dashboard, /dashboardOfficialCount\(records,/);
 assert.match(dashboard, /officialCount\s*>=\s*FREE_OFFICIAL_LIMIT/);
 assert.match(dashboard, /Comparar cenários/);
 assert.match(detail, /server_execution/);
-assert.match(compare, /plan\.toUpperCase\(\)\s*===\s*"FREE"/);
-assert.match(report, /plan\s*===\s*"FREE"/);
+assert.match(compare, /String\(profile\?\.plan \|\| "FREE"\)\.toUpperCase\(\)\s*!==\s*"PRO"/);
+assert.match(compare, /\.eq\("user_id", user\.id\)/);
+assert.match(compare, /\.eq\("user_id", userId\)/);
+assert.match(report, /resolvedPlan\s*!==\s*"PRO"/);
+assert.match(report, /plan\s*!==\s*"PRO"/);
+assert.match(report, /\.eq\("user_id",user\.id\)/);
 assert.match(subscription, /Sessão autenticada é obrigatória/);
 assert.match(subscription, /Cache-Control/);
 assert.match(subscription, /no-store/);
 
 console.log("Customer journey contract: OK — auth, official save, FREE limit, history and PRO gates are wired end to end");
+
