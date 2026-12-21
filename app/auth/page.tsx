@@ -154,7 +154,7 @@ export default function AuthPage() {
         const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
           redirectTo: window.location.origin + "/auth",
         });
-        if (error && !["user_not_found", "email_not_found"].includes(error.code || "")) throw error;
+        if (error && !["user_not_found", "email_not_found"].includes(error.code || "") && !/^(?:user|email) not found[.!]?$/i.test(error.message.trim())) throw error;
         setMessage("Se existir uma conta para este e-mail, enviaremos um link de recuperação. Verifique também a caixa de spam.");
         return;
       }
