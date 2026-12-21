@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { createOperationalRequest } from "../../../lib/operational-request";
+import { createOperationalRequest } from "../../../lib/operational-request.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
