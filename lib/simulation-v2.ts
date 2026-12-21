@@ -98,9 +98,10 @@ function preflightFederal(input: SimulationV2Input) {
     });
     const status = federalStatus(baseFederal);
     // Preserve the independent II determination without bypassing the IPI gate.
-    const federal = (status === "requires_input" || status === "unsupported") && baseFederal.ii.status === "resolved" && baseFederal.iiRate != null && isMercosurEuVehicleQuotaNcm(item.ncm)
+    const preferentialFederal = (status === "requires_input" || status === "unsupported") && baseFederal.ii.status === "resolved" && baseFederal.iiRate != null && isMercosurEuVehicleQuotaNcm(item.ncm)
       ? applyMercosurEuFederalPreference(input.date, item, baseFederal, vehicleQuotaTotal)
-      : baseFederal;
+      : null;
+    const federal = preferentialFederal ?? baseFederal;
     const issues: SimulationV2Issue[] = [];
 
     if (status === "unsupported") {
@@ -122,7 +123,7 @@ function preflightFederal(input: SimulationV2Input) {
     }
 
     const warningLevel: SimulationV2IssueLevel = status === "requires_input" || status === "unsupported" ? "validation" : "warning";
-    for (const warning of [...new Set([...federal.ii.warnings, ...federal.ipi.warnings, ...("mercosurEuPreference" in federal ? federal.mercosurEuPreference.warnings : [])])]) {
+    for (const warning of [...new Set([...federal.ii.warnings, ...federal.ipi.warnings, ...(preferentialFederal?.mercosurEuPreference.warnings ?? [])])]) {
       issues.push({ code: "federal_attention", level: warningLevel, scope: "item", itemId, message: warning });
     }
 
