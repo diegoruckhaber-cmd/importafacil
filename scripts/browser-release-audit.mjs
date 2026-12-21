@@ -15,22 +15,23 @@ const exp=Math.floor(Date.now()/1000)+3600;
 const part=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
 const token=part({alg:"HS256",typ:"JWT"})+"."+part({sub:user.id,role:"authenticated",aud:"authenticated",exp,iat:exp-3600})+".synthetic";
 const session={access_token:token,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:exp,user};
-let plan="FREE", saved=[], attempts=[], ownerFilters=[], saveKeys=new Map(), simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0;
-const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,DELETE"},body:JSON.stringify(data)});
+let plan="FREE", saved=[], attempts=[], ownerFilters=[], saveKeys=new Map(), simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0, updateCalls=0, logoutCalls=0, profileFailure=false, profileReads=0, simulationReads=0, failedLogin=false, unknownRecovery=false;
+const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,PUT,DELETE"},body:JSON.stringify(data)});
 await context.route("**/*",async route=>{
  const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
  if(u.hostname==="fixture.invalid"){
   if(method==="OPTIONS")return json(route,{});
-  if(p==="/auth/v1/token"){authCalls++;return json(route,session);}
-  if(p==="/auth/v1/user")return json(route,user);
-  if(p==="/auth/v1/recover"){recoverCalls++;return json(route,{});}
-  if(p==="/auth/v1/logout")return route.fulfill({status:204,headers:{"access-control-allow-origin":"*"}});
-  if(p==="/rest/v1/profiles")return json(route,{plan});
+  if(p==="/auth/v1/token"){authCalls++;if(failedLogin){failedLogin=false;return json(route,{code:"invalid_credentials",msg:"Invalid login credentials"},400);}return json(route,session);}
+  if(p==="/auth/v1/user"){if(method==="PUT"){updateCalls++;assert.equal(route.request().postDataJSON().password,"RecoveryFixture123!");}return json(route,user);}
+  if(p==="/auth/v1/recover"){recoverCalls++;if(unknownRecovery)return json(route,{code:"user_not_found",msg:"User not found"},404);return json(route,{});}
+  if(p==="/auth/v1/logout"){logoutCalls++;return route.fulfill({status:204,headers:{"access-control-allow-origin":"*"}});}
+  if(p==="/rest/v1/profiles"){profileReads++;if(profileFailure)return json(route,{message:"Profile temporarily unavailable"},503);return json(route,{plan});}
   if(p==="/rest/v1/simulations"){
+   simulationReads++;
    if(method==="HEAD")return route.fulfill({status:200,headers:{"access-control-allow-origin":"*","access-control-expose-headers":"content-range","content-range":"*/"+saved.filter(s=>s.server_execution!=null).length}});
    if(historyFailure)return json(route,{message:"History temporarily unavailable"},503);
    const id=u.searchParams.get("id");
-   if(id&&u.searchParams.has("user_id"))ownerFilters.push(u.searchParams.get("user_id"));
+   if(u.searchParams.has("user_id"))ownerFilters.push(u.searchParams.get("user_id"));
    return json(route,id?saved.find(s=>"eq."+s.id===id)??null:saved);
   }
   return json(route,{},404);
@@ -69,14 +70,45 @@ try{
  await click("Enviar link de recuperação");
  await visible(page.getByText(/Se existir uma conta para este e-mail/));
  assert.equal(recoverCalls,1);
+ unknownRecovery=true;
+ await page.getByLabel("E-mail",{exact:true}).fill("missing@example.invalid");
+ await click("Enviar link de recuperação");
+ await visible(page.getByText(/Se existir uma conta para este e-mail/));
+ assert.equal(recoverCalls,2);unknownRecovery=false;
+ await page.goto(base+"/auth?case=expired#error=access_denied&error_code=otp_expired&error_description=Expired%20link");
+ await visible(page.getByText(/O link de recuperação é inválido ou expirou/));
+ assert.equal(await page.getByRole("button",{name:"Atualizar senha",exact:true}).count(),0);
+ await page.goto(base+"/auth?case=invalid#type=recovery");
+ await visible(page.getByRole("heading",{name:"Recuperar acesso"}));
+ assert.equal(updateCalls,0);
+ // Synthetic recovery redirect consumed by the real Supabase client; the fixture server
+ // validates all auth requests and never sends email, alters a real password or bills.
+ await page.goto(base+"/auth?case=valid#access_token="+encodeURIComponent(token)+"&expires_in=3600&refresh_token=synthetic-refresh&token_type=bearer&type=recovery");
+ await visible(page.getByRole("heading",{name:"Criar nova senha"}));
+ await page.getByLabel("Nova senha",{exact:true}).fill("RecoveryFixture123!");
+ await page.getByLabel("Confirmar nova senha",{exact:true}).fill("DifferentFixture123!");
+ await click("Atualizar senha");
+ await visible(page.getByText("As senhas digitadas não coincidem.",{exact:true}));
+ assert.equal(updateCalls,0);
+ await page.getByLabel("Confirmar nova senha",{exact:true}).fill("RecoveryFixture123!");
+ await click("Atualizar senha");
+ await visible(page.getByText("Senha atualizada com sucesso. Entre novamente com sua nova senha.",{exact:true}));
+ assert.equal(updateCalls,1);assert.ok(logoutCalls>=1);
+ await page.goto(base+"/auth?mode=login");
+ await visible(page.getByRole("heading",{name:"Entrar no ImportaFácil"}));
+ await page.getByLabel("E-mail",{exact:true}).fill(user.email);
+ await page.getByLabel("Senha",{exact:true}).fill("WrongFixture123!");
+ failedLogin=true;
+ await click("Entrar");
+ await visible(page.getByText("E-mail ou senha incorretos. Confira os dados e tente novamente.",{exact:true}));
  await page.goto(base+"/auth?mode=login");
  await page.getByLabel("E-mail",{exact:true}).fill(user.email);
  await page.getByLabel("Senha",{exact:true}).fill("FixtureOnly123!");
  await click("Entrar");
  await page.waitForURL("**/dashboard",{timeout:20000});
  await visible(page.getByRole("heading",{name:"Painel de simulações"}));
- assert.equal(authCalls,1);
- console.log("BROWSER PASS login and password recovery UI (mock auth)");
+ assert.equal(authCalls,2);
+ console.log("BROWSER PASS invalid login, privacy-preserving recovery request, expired/invalid callback, authenticated password update, mismatch and signout (mock auth)");
  await page.goto(base+"/simulacao-v2");
  await visible(page.getByRole("heading",{name:"Nova simulação de importação"}));
  const field=(name,tag)=>page.locator("label").filter({hasText:name}).locator(tag).first();
@@ -131,6 +163,7 @@ try{
  assert.notEqual(attempts[2],attempts[0]);
  assert.deepEqual(saved[0],original);
  assert.equal(saved[1].input.items[0].quantity,original.input.items[0].quantity*2);
+ const copied=structuredClone(saved[1]);
  await page.goto(base+"/simulacao-v2?from=5d51a5fb-58f4-4d0d-b1dd-670f4c309a1c");
  await visible(page.getByRole("heading",{name:"Não foi possível duplicar a simulação."}));
  assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
@@ -155,21 +188,57 @@ try{
  await visible(page.getByText(/Você atingiu o limite de 3 simulações oficiais/));
  saved=saved.filter(s=>!s.id.startsWith("official-"));
  console.log("BROWSER PASS real-quota presentation with legacy records and recoverable history error (mock persistence)");
+ const beforeFreeReads=simulationReads;
  await page.goto(base+"/comparar");
  await visible(page.getByText("RECURSO PRO",{exact:true}));
  await page.goto(base+"/relatorio?id="+saved[0].id);
  await visible(page.getByText("RECURSO PRO",{exact:true}));
+ assert.equal(simulationReads,beforeFreeReads,"FREE screens queried simulations");
  await page.goto(base+"/upgrade");
  await click("Assinar PRO");
  await page.waitForURL("**/fixture-checkout");
  assert.equal(checkoutCalls,1);
+ plan="unexpected"; await page.goto(base+"/comparar"); await visible(page.getByText("RECURSO PRO",{exact:true}));
  plan="PRO";
+ saved.push(copied,{...copied,id:"no-net",name:"Créditos a validar",result:{...copied.result,summary:{...copied.result.summary,economicNetCostBrl:null,recoverableTaxCreditsBrl:null}}},{...copied,id:"blocked",name:"Bloqueado - não comparar",result:{...copied.result,status:"blocked"}},{...copied,id:"unofficial",name:"Origem não oficial",server_execution:null},...([1,2].map(i=>({...copied,id:"extra-"+i,name:"Cenário adicional "+i}))));
+ profileFailure=true;
+ await page.goto(base+"/comparar");await visible(page.getByRole("heading",{name:"Comparador indisponível"}));
+ profileFailure=false; await click("Tentar novamente");
+ await visible(page.getByRole("heading",{name:"Comparar cenários"}));
+ assert.equal(ownerFilters.at(-1),"eq."+user.id);
+ const compareTable=page.getByRole("table");
+ await visible(compareTable);
+ await visible(compareTable.getByText("Desembolso bruto",{exact:true}));
+ await visible(compareTable.getByText("Custo econômico líquido",{exact:true}));
+ await visible(compareTable.getByText("Créditos recuperáveis",{exact:true}));
+ assert.equal(await page.getByText("Bloqueado - não comparar",{exact:true}).count(),0);
+ assert.equal(await page.getByText("Origem não oficial",{exact:true}).count(),0);
+ assert.equal(await page.getByText("Legado 3",{exact:true}).count(),0);
+ assert.equal(await page.getByRole("checkbox").count(),5);
+ await visible(page.getByText("Menor desembolso bruto: "+original.name,{exact:true}));
+ await visible(page.getByText(/Menor custo econômico líquido:/));
+ assert.equal(await page.getByRole("button",{name:"Carregar mais cenários",exact:true}).count(),0);
+ await page.getByRole("checkbox",{name:/Créditos a validar/}).check();
+ await visible(page.getByText(/O menor custo econômico líquido não pode ser determinado/));
+ await visible(compareTable.getByRole("row").filter({hasText:"Custo econômico líquido"}).getByText("A validar",{exact:true}));
+ await page.getByRole("checkbox",{name:/Cenário adicional 1/}).check();
+ assert.equal(!(await page.getByRole("checkbox",{name:/Cenário adicional 2/}).isEnabled()),true);
+ await page.getByRole("checkbox",{name:/Créditos a validar/}).uncheck();
+ await page.getByRole("checkbox",{name:/Cenário adicional 1/}).uncheck();
+ await page.getByRole("checkbox",{name:/cópia/}).uncheck();
+ await visible(page.getByText(/Selecione pelo menos dois cenários/));
+ assert.equal(await compareTable.count(),0);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+5),true,"comparator mobile layout overflows");
+ historyFailure=true;
+ await page.goto(base+"/comparar");await visible(page.getByRole("heading",{name:"Comparador indisponível"}));
+ historyFailure=false;await click("Tentar novamente");await visible(page.getByRole("heading",{name:"Comparar cenários"}));
+ console.log("BROWSER PASS PRO comparison of real server calculations, gross/net, unavailable credits, exclusion of legacy/blocked/unverified records, selection caps, fail-closed plan and retry (mock auth/billing/storage)");
  await page.goto(base+"/upgrade");
  await visible(page.getByRole("heading",{name:"Seu PRO está ativo."}));
  await click("Gerenciar assinatura e cobrança");
  await page.waitForURL("**/fixture-portal");
  assert.equal(portalCalls,1);
- await page.goto(base+"/relatorio?id="+saved[0].id);
+ profileFailure=true;await page.goto(base+"/relatorio?id="+saved[0].id);await visible(page.getByRole("heading",{name:"Relatório indisponível"}));profileFailure=false;await click("Tentar novamente");
  await visible(page.getByRole("button",{name:"Baixar PDF personalizado"}));
  console.log("BROWSER PASS FREE/PRO presentation, checkout/portal navigation (mock billing)");
  await page.goto(base+"/simulacao-v2");
@@ -182,3 +251,4 @@ try{
  assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
  console.log("PRODUCTION PASS database readiness");
 }finally{await browser.close();}
+
