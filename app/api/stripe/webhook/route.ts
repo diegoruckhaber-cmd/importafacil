@@ -164,7 +164,7 @@ export async function POST(req: Request) {
   const startedAtMs = Date.now();
   let eventType = "";
   const emit = (outcome: "success" | "rejected" | "failed" | "ignored" | "duplicate", reasonCode?: string) =>
-    emitOperationalEvent(buildOperationalEvent({ event: "billing.webhook", outcome, reasonCode, eventType: eventType || undefined, startedAtMs }));
+    emitOperationalEvent(buildOperationalEvent({ event: "billing.webhook", outcome, reasonCode, eventType: eventType ? (RELEVANT_EVENTS.has(eventType) ? eventType : "other") : undefined, startedAtMs }));
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!webhookSecret) {
     emit("failed", "webhook_environment_missing");
