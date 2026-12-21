@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import {resolveAutomotiveContributions2026 as r,AUTOMOTIVE_TRACTORS,isReviewedAutomotiveContribution} from "../lib/automotive-contributions-2026.ts";
+import {calculateTributaryOperation} from "../lib/tributary-engine.ts";
+import {analyzeImportTaxCredits2026 as credit} from "../lib/tax-profile.ts";
+import {executeOfficialSimulationV2} from "../lib/server-simulation-v2.ts";
+import {restoreSimulationDraft} from "../lib/simulation-v2-draft.ts";
+const date="2026-12-21", resale="commercial_resale";
+const confirmed={additionalCofins:"applies",reductionTreatment:"lc224",creditBeneficiary:"own_importer"};
+const close=(a,b,msg)=>assert.ok(Number.isFinite(a)&&Math.abs(a-b)<.01,msg+": "+a+" != "+b);
+for(const ncm of AUTOMOTIVE_TRACTORS) {
+ assert.equal(r(ncm,date,resale).status,"requires_input");
+ assert.equal(r(ncm,date,resale,{additionalCofins:"not_applies"}).status,"requires_input");
+ assert.equal(r(ncm,date,resale,{...confirmed,additionalCofins:true}).status,"requires_input");
+ assert.equal(r(ncm,date,resale,confirmed).baseReductionPercent,43.29);
+ assert.equal(r(ncm,date,resale,{...confirmed,reductionTreatment:"statutory"}).baseReductionPercent,48.1);
+ assert.equal(r(ncm,"2026-03-31",resale,{additionalCofins:"not_applies"}).baseReductionPercent,48.1);
+ assert.equal(r(ncm,"2026-04-01",resale,{additionalCofins:"not_applies"}).status,"requires_input");
+ assert.equal(r(ncm,date,"industrialization",confirmed).baseReductionPercent,0);
+ assert.equal(r(ncm,date,"use_consumption",confirmed).baseReductionPercent,0);
+ assert.equal(r(ncm,date,resale,confirmed).cofinsRate,13.17);
+ assert.equal(r(ncm,date,resale,{...confirmed,additionalCofins:"not_applies"}).cofinsRate,12.57);
+ assert.equal(r(ncm,"2027-01-01",resale,confirmed).status,"requires_input");
+}
+for(const ncm of ["87042190","87043190"]){
+ assert.equal(r(ncm,date,resale).status,"requires_input");
+ assert.equal(r(ncm,date,resale,{cargoEligible:"true"}).status,"requires_input");
+ assert.equal(r(ncm,date,resale,{cargoEligible:true}).status,"requires_input");
+ assert.equal(r(ncm,date,resale,{cargoEligible:true,reductionTreatment:"lc224"}).baseReductionPercent,27.18);
+ assert.equal(r(ncm,date,resale,{cargoEligible:true,reductionTreatment:"statutory"}).baseReductionPercent,30.2);
+ assert.equal(r(ncm,"2026-03-31",resale,{cargoEligible:true}).baseReductionPercent,30.2);
+ assert.equal(r(ncm,date,resale,{cargoEligible:false}).baseReductionPercent,0);
+ assert.equal(r(ncm,date,"industrialization").baseReductionPercent,0);
+}
+assert.equal(r("87032310",date,resale).baseReductionPercent,0);
+assert.equal(isReviewedAutomotiveContribution("87031000"),false);
+assert.equal(r("32081020",date,resale),undefined);
+const taxes=calculateTributaryOperation({valorAduaneiro:100000,iiRate:14,ipiRate:0,pisImportRate:2.62,cofinsImportRate:13.17,contributionBaseReductionPercent:43.29,icmsRate:17,importDate:date});
+close(taxes.pisImport.base,56710,"PIS taxable base");
+close(taxes.cofinsImport.base,56710,"Cofins taxable base");
+close(taxes.pisImport.payable,1485.802,"PIS");
+close(taxes.cofinsImport.payable,7468.707,"Cofins");
+const additional=taxes.cofinsImport.base*.006;
+const creditInput={date,regime:"lucro-real",application:resale,icmsTaxpayer:true,taxes:{icms:taxes.icms.payable,ipi:0,pisImport:taxes.pisImport.payable,cofinsImport:taxes.cofinsImport.payable}};
+for(const role of ["own_importer","account_order_beneficiary"]){
+ const c=credit({...creditInput,automotiveContribution:{additionalCofinsBrl:additional,creditBeneficiary:role}});
+ close(c.cofinsImportCredit,56710*.1257,"no additional credit");
+ close(c.pisImportCredit,taxes.pisImport.payable,"PIS credit");
+}
+assert.equal(credit({...creditInput,automotiveContribution:{additionalCofinsBrl:additional}}).totalRecoverableCredits,null);
+assert.equal(credit({...creditInput,automotiveContribution:{additionalCofinsBrl:additional,creditBeneficiary:"not_entitled"}}).cofinsImportCredit,0);
+assert.equal(credit({...creditInput,regime:"lucro-presumido",automotiveContribution:{additionalCofinsBrl:additional}}).cofinsImportCredit,0);
+assert.equal(credit({...creditInput,application:"use_consumption",automotiveContribution:{additionalCofinsBrl:additional}}).cofinsImportCredit,0);
+const tractor={itemId:"ITEM-001",name:"Trator sintético",ncm:"87019100",origin:"Alemanha",quantity:2,weightKg:3000,volumeM3:0,fobUnit:10000,icms:17,ttd:"none",destination:resale,targetMarginPercent:20,exporter:"",iiExCode:"000",iiQuotaConfirmed:false,ipiExCode:"",ipiBaseConfirmed:true,aeronauticalEligible:false,validConcession:false,importEntryInSC:false,industrializationInSC:false,sameNcmPositionAfterFractionation:true,decree2128Prohibited:false,mercosurEuPreferenceRequested:true,mercosurEuOriginProofConfirmed:true,mercosurEuVehicleQuotaAuthorized:true};
+const op={scenarioName:"Contribuições automotivas",date,destinationUf:"SC",exchange:5,freight:2000,insurance:100,storage:500,otherBrl:0,transportMode:"maritime_long_course",declarationType:"duimp",additions:1,targetMarginPercent:20,icmsTaxpayer:true,companyTaxRegime:"lucro-real",items:[tractor]};
+const run=(context)=>executeOfficialSimulationV2({...op,items:[{...tractor,automotiveContribution:context}]});
+const missing=run(undefined);
+assert.equal(missing.summary,null);
+assert.equal(missing.items[0].federal.automotiveContributions.status,"requires_input");
+const ready=run(confirmed);
+assert.ok(ready.summary,JSON.stringify(ready.issues));
+const s=ready.summary, row=ready.items[0], b=s.customsValueBrl*.5671;
+close(row.calculation.taxLines.pisImport.base,b,"reduced base in V2");
+close(s.pisImportBrl,b*.0262,"V2 PIS");
+close(s.cofinsImportBrl,b*.1317,"V2 Cofins");
+close(s.cofinsImportCreditBrl,b*.1257,"V2 Cofins credit");
+close(s.importTaxesBrl,s.iiBrl+s.ipiBrl+s.pisImportBrl+s.cofinsImportBrl+s.icmsImportBrl,"V2 tax sum");
+close(s.economicNetCostBrl,s.grossDisbursementBrl-s.recoverableTaxCreditsBrl,"V2 net");
+assert.ok(ready.legalTrace.some(e=>e.treatment==="PIS/Cofins automotivos" && e.reason.includes("Base de cálculo") && e.reason.includes("Adicional")));
+const noCredit=run({...confirmed,creditBeneficiary:undefined});
+assert.ok(noCredit.summary);
+assert.equal(noCredit.summary.economicNetCostBrl,null);
+assert.equal(noCredit.summary.recoverableTaxCreditsBrl,null);
+const copy=restoreSimulationDraft({name:"Estudo",input:{...op,items:[{...tractor,automotiveContribution:confirmed}]},result:{contract:"importafacil-simulation-v2"},server_execution:{source:"official_server"}});
+assert.equal(copy.items[0].automotiveContribution,undefined);
+console.log("STAGE110_AUTOMOTIVE_CONTRIBUTIONS "+JSON.stringify({base:b,pis:s.pisImportBrl,cofins:s.cofinsImportBrl,credit:s.cofinsImportCreditBrl,additionalNotCredited:b*.006,net:s.economicNetCostBrl}));
+console.log("PASS 13-code scope, reduced bases, date cutover, additional/credit guard, actual tax lines, V2 and copy");
