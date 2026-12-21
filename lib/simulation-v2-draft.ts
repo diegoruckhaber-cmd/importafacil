@@ -1,3 +1,4 @@
+import { resolveImportAdditionCount } from "./import-declaration-period.ts";
 import type { AutomotiveContributionContext } from "./automotive-contributions-2026.ts";
 import type { AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import type { SavedSimulationRecord } from "./simulation-record.ts";
@@ -53,6 +54,7 @@ export type EditableDraft = {
   otherBrl: number;
   transportMode: string;
   declarationType: string;
+  additionsOverride: number | null;
   margin: number;
   companyTaxRegime: CompanyRegime;
   icmsTaxpayer: TriState;
@@ -95,7 +97,7 @@ function optionalStr(value: unknown): string { return value === undefined ? "" :
 
 const OPERATION_KEYS = [
   "scenarioName", "date", "destinationUf", "exchange", "freight", "insurance",
-  "storage", "otherBrl", "transportMode", "declarationType", "additions",
+  "storage", "otherBrl", "transportMode", "declarationType", "additions", "additionsMode",
   "targetMarginPercent", "companyTaxRegime", "icmsTaxpayer", "items",
 ] as const;
 const ITEM_KEYS = [
@@ -113,7 +115,9 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
   if (source.server_execution?.source !== "official_server" || source.result?.contract !== "importafacil-simulation-v2") incompatible();
   const input = object(source.input);
   keys(input, OPERATION_KEYS);
-  if (!Array.isArray(input.items) || input.items.length === 0 || input.additions !== input.items.length) incompatible();
+  if (!Array.isArray(input.items) || input.items.length === 0) incompatible();
+  const additions=resolveImportAdditionCount(input.items.length,input.additions,input.additionsMode);
+  if(!additions) incompatible();
   const originalDate = str(input.date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(originalDate)) incompatible();
   const parsed = new Date(originalDate + "T00:00:00Z");
@@ -199,6 +203,7 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
     storage: num(input.storage), otherBrl: num(input.otherBrl),
     transportMode: enumValue(input.transportMode, ["maritime_long_course", "cabotage", "air", "road", "rail", "not_informed"] as const),
     declarationType: enumValue(input.declarationType, ["di", "duimp"] as const),
+    additionsOverride: additions.mode==="manual"?additions.count:null,
     margin: num(input.targetMarginPercent, { max: 100, exclusive: true }),
     companyTaxRegime: enumValue(input.companyTaxRegime, ["lucro-real", "lucro-presumido", "simples-nacional"] as const),
     icmsTaxpayer: bool(input.icmsTaxpayer) ? "yes" : "no",

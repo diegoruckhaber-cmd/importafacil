@@ -247,7 +247,7 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   section("Dados da operação");
   const operationRows = [
     "UF de destino: " + String(result.operation?.destinationUf || input.destinationUf || "-") + "    Regime: " + labelRegime(result.operation?.companyTaxRegime || input.companyTaxRegime) + "    Finalidade: " + (new Set(items.map((row,i)=>row.creditAnalysis?.application || input.items?.[i]?.destination)).size === 1 ? labelApplication(items[0]?.creditAnalysis?.application || input.items?.[0]?.destination) : "Múltiplas aplicações"),
-    "Modal: " + labelTransport(input.transportMode) + "    Declaração: " + labelDeclaration(input.declarationType) + "    Câmbio: R$ " + num(result.operation?.exchange ?? input.exchange, 4),
+    "Modal: " + labelTransport(input.transportMode) + "    Declaração: " + labelDeclaration(result.operation?.declarationType ?? input.declarationType) + "    Câmbio: R$ " + num(result.operation?.exchange ?? input.exchange, 4),
     "Frete: " + usd(input.freight) + "    Seguro: " + usd(input.insurance) + "    Margem alvo padrão: " + pct(input.targetMarginPercent),
   ];
   operationRows.forEach((row) => {
@@ -366,7 +366,11 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
   keyValueRow("Total de tributos e defesa comercial", [summary.iiBrl, summary.ipiBrl, summary.pisImportBrl, summary.cofinsImportBrl, summary.icmsImportBrl, summary.defenseCommercialBrl].every(v => v != null && Number.isFinite(Number(v))) ? money(totalTaxes) : "A validar", true, true);
 
   financialSection("DESPESAS DA OPERAÇÃO",3);
-  keyValueRow("Taxa Siscomex", money(summary.siscomexBrl), false);
+  const feeEstimate=result.operation?.importCharges?.siscomexEstimate;
+  const feeLabel=feeEstimate&&Number.isSafeInteger(feeEstimate.additions)&&feeEstimate.additions>0
+    ? `Taxa Siscomex (${feeEstimate.additions} ad. ${feeEstimate.mode==="manual"?"informadas":"estimadas"})`
+    : "Taxa Siscomex";
+  keyValueRow(feeLabel, money(summary.siscomexBrl), false);
   keyValueRow("Outras despesas informadas", money(summary.otherExpensesBrl), false);
   keyValueRow("Total de despesas", [summary.siscomexBrl,summary.otherExpensesBrl].every(v=>reportNumber(v)!==null)?money(Number(summary.siscomexBrl)+Number(summary.otherExpensesBrl)):"A validar",true,true);
   financialSection("LOGÍSTICA",3);

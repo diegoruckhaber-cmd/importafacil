@@ -27,6 +27,10 @@ function federalValidity(component: any) {
 
 export function buildSimulationV2LegalTrace(result: any): SimulationLegalTraceEntry[] {
   const entries: SimulationLegalTraceEntry[] = [];
+  const siscomex=result?.operation?.importCharges?.siscomexEstimate;
+  if(siscomex&&Number.isSafeInteger(siscomex.additions)&&siscomex.additions>0&&Number.isFinite(siscomex.amountBrl)){
+    entries.push({itemId:"OPERAÇÃO",area:"federal",treatment:"Taxa Siscomex",status:"estimativa",legalFoundation:siscomex.legalBasis,source:"DOU / Receita Federal",sourceUrl:siscomex.sourceUrl,validFrom:siscomex.validFrom,reason:`${siscomex.additions} adição(ões) ${siscomex.mode==="manual"?"informada(s)":"estimada(s) por item"}; valor total R$ ${siscomex.amountBrl.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})}. Conferir total no registro da DI/Duimp; sem recalcular o documento salvo.`});
+  }
   for (const item of Array.isArray(result?.items) ? result.items : []) {
     const itemId = String(item?.itemId ?? "ITEM");
     for (const [label, component] of [["II", item?.federal?.ii], ["IPI", item?.federal?.ipi]] as const) {
