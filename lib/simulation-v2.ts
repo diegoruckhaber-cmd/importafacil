@@ -45,7 +45,7 @@ function normalizeMargin(value: number | undefined, fallback = 0) {
 
 function federalStatus(federal: FederalTaxResolution): SimulationV2Status {
   if (federal.ii.status === "not_found" || federal.ipi.status === "not_found") return "unsupported";
-  if (federal.ii.status !== "resolved" || federal.ipi.status !== "resolved") return "requires_input";
+  if (federal.ii.status !== "resolved" || federal.ipi.status !== "resolved" || federal.automotiveContributions?.status === "requires_input") return "requires_input";
   return federal.warnings.length ? "alert" : "calculated";
 }
 
@@ -95,6 +95,8 @@ function preflightFederal(input: SimulationV2Input) {
       ipiExCode: item.ipiExCode,
       ipiBaseConfirmed: item.ipiBaseConfirmed,
       automotiveIpi: item.automotiveIpi,
+      automotiveContribution: item.automotiveContribution,
+      destination: item.destination,
       aeronauticalEligible: item.aeronauticalEligible,
     });
     const status = federalStatus(baseFederal);
@@ -124,7 +126,7 @@ function preflightFederal(input: SimulationV2Input) {
     }
 
     const warningLevel: SimulationV2IssueLevel = status === "requires_input" || status === "unsupported" ? "validation" : "warning";
-    for (const warning of [...new Set([...federal.ii.warnings, ...federal.ipi.warnings, ...(preferentialFederal?.mercosurEuPreference.warnings ?? [])])]) {
+    for (const warning of [...new Set([...federal.warnings, ...(preferentialFederal?.mercosurEuPreference.warnings ?? [])])]) {
       issues.push({ code: "federal_attention", level: warningLevel, scope: "item", itemId, message: warning });
     }
 
@@ -204,6 +206,7 @@ function buildPartialIncompleteItems(
         regime: input.companyTaxRegime ?? "nao-informado",
         application: (source.destination ?? "commercial_resale") as GoodsApplication,
         icmsTaxpayer: input.icmsTaxpayer,
+        ...(row.federal?.automotiveContributions ? { automotiveContribution: { additionalCofinsBrl: Number(calculation?.taxLines?.cofinsImport?.base ?? 0) * row.federal.automotiveContributions.additionalRate / 100, creditBeneficiary: source.automotiveContribution?.creditBeneficiary } } : {}),
         taxes: {
           icms: Number(calculation?.taxLines?.icms?.payable ?? calculation?.taxLines?.icms?.value ?? 0),
           ipi: Number(calculation?.taxLines?.ipi?.payable ?? calculation?.taxLines?.ipi?.value ?? 0),
@@ -390,6 +393,7 @@ export function runImportSimulationV2(input: SimulationV2Input) {
       regime: input.companyTaxRegime ?? "nao-informado",
       application: (source?.destination ?? "commercial_resale") as GoodsApplication,
       icmsTaxpayer: input.icmsTaxpayer,
+      ...(row.federal?.automotiveContributions ? { automotiveContribution: { additionalCofinsBrl: Number(calculation?.taxLines?.cofinsImport?.base ?? 0) * row.federal.automotiveContributions.additionalRate / 100, creditBeneficiary: source?.automotiveContribution?.creditBeneficiary } } : {}),
       taxes: {
         icms: Number(calculation?.taxLines?.icms?.payable ?? calculation?.taxLines?.icms?.value ?? 0),
         ipi: Number(calculation?.taxLines?.ipi?.payable ?? calculation?.taxLines?.ipi?.value ?? 0),
@@ -537,4 +541,5 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     attentionPoints: [...new Set(userFacingIssues(normalizedIssues).map((issue) => issue.message))],
   };
 }
+
 
