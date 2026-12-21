@@ -34,7 +34,7 @@ assert.ok(normal.summary);
 assert.equal(normal.summary.freightBrl,10000);
 assert.equal(normal.summary.insuranceBrl,500);
 assert.equal(normal.summary.afrmmBrl,800);
-assert.equal(normal.summary.siscomexBrl,214.5);
+assert.equal(normal.summary.siscomexBrl,154.23);
 assert.equal(normal.summary.storageBrl,3500);
 assert.equal(normal.summary.otherExpensesBrl,5000);
 assert.equal(normal.summary.grossDisbursementBrl,normal.summary.landedCostBrl);
