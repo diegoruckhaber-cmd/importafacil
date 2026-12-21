@@ -124,6 +124,9 @@ try{
  await page.locator('input[type="date"]').fill("2026-09-22");
  await field("Regime tributário da empresa","select").selectOption("lucro-real");
  await field("Modal","select").selectOption("air");
+ await page.getByLabel("Modo de adições",{exact:true}).selectOption("manual");
+ await page.getByLabel("Quantidade de adições",{exact:true}).fill("3");
+ assert.match(await page.locator("[data-siscomex-estimate]").innerText(),/223,64/);
  await page.getByPlaceholder("Digite ao menos 2 números").fill("32081020");
  await page.getByPlaceholder("Ex.: China").fill("México");
  await field("Peso líquido kg","input").fill("150");
@@ -131,6 +134,9 @@ try{
  await click("Calcular importação");
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
  assert.ok(latestCalculation?.summary?.landedCostBrl>0);
+ assert.equal(latestCalculation.summary.siscomexBrl,223.64);
+ assert.equal(latestCalculation.operation.importCharges.siscomexEstimate.mode,"manual");
+ assert.equal(latestCalculation.operation.importCharges.siscomexEstimate.additions,3);
  const downloadPromise=page.waitForEvent("download",{timeout:20000});
  await click("Baixar PDF personalizado");
  const file=await downloadPromise;
@@ -156,11 +162,13 @@ try{
  assert.equal(await field("Peso líquido kg","input").inputValue(),String(original.input.items[0].weightKg));
  assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
  assert.equal(saved.length,1);
+ assert.equal(await page.getByLabel("Modo de adições",{exact:true}).inputValue(),"manual");
+ assert.equal(await page.getByLabel("Quantidade de adições",{exact:true}).inputValue(),"3");
  await click("Calcular importação");
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
  assert.equal(latestCalculation.summary.landedCostBrl,original.result.summary.landedCostBrl);
- await field("Quantidade","input").fill(String(original.input.items[0].quantity*2));
- await field("Quantidade","input").blur();
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().fill(String(original.input.items[0].quantity*2));
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().blur();
  assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
  await click("Calcular importação");
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
@@ -171,6 +179,7 @@ try{
  assert.notEqual(attempts[2],attempts[0]);
  assert.deepEqual(saved[0],original);
  assert.equal(saved[1].input.items[0].quantity,original.input.items[0].quantity*2);
+ assert.equal(saved[1].input.additions,3);assert.equal(saved[1].input.additionsMode,"manual");
  const copied=structuredClone(saved[1]);
  await page.goto(base+"/simulacao-v2?from=5d51a5fb-58f4-4d0d-b1dd-670f4c309a1c");
  await visible(page.getByRole("heading",{name:"Não foi possível duplicar a simulação."}));
@@ -260,8 +269,8 @@ try{
  await field("Regime tributário da empresa","select").selectOption("lucro-presumido");
  await page.getByPlaceholder("Digite ao menos 2 números").fill("87032310");
  await page.getByPlaceholder("Ex.: China").fill("Alemanha");
- await field("Quantidade","input").fill("2");
- await field("Quantidade","input").blur();
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().fill("2");
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().blur();
  await field("Peso líquido kg","input").fill("3000");
  await field("Peso líquido kg","input").blur();
  const auto=page.locator('[data-treatment-field="ITEM-001-ipi"]');

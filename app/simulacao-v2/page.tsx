@@ -12,7 +12,7 @@ import MobileBottomNav from "../components/MobileBottomNav";
 import Reform2027ImportPreview from "../components/Reform2027ImportPreview";
 import ReformTransitionPanel from "../components/ReformTransitionPanel";
 import Reform2027SalePreview from "../components/Reform2027SalePreview";
-import { requiresDuimp, defaultImportDeclaration, assessImportDeclaration, importDeclarationMessage, DI_SHUTDOWN_SOURCE, DUIMP_FEE_SOURCE } from "../../lib/import-declaration-period";
+import { requiresDuimp, defaultImportDeclaration, assessImportDeclaration, importDeclarationMessage, DI_SHUTDOWN_SOURCE, DUIMP_FEE_SOURCE, SISCOMEX_FEE_SOURCE, supportsSiscomexFeeDate, SISCOMEX_FEE_DATE_MESSAGE, resolveImportAdditionCount, estimateSiscomexFee, ADDITIONS_MESSAGE } from "../../lib/import-declaration-period";
 import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
@@ -144,6 +144,7 @@ export default function SimulationV2Page() {
   const [otherBrl, setOtherBrl] = useState(0);
   const [transportMode, setTransportMode] = useState("maritime_long_course");
   const [declarationType, setDeclarationType] = useState<string>(()=>defaultImportDeclaration(today));
+  const [additionsOverride,setAdditionsOverride]=useState<string|null>(null);
   const [margin, setMargin] = useState(20);
   const [companyTaxRegime, setCompanyTaxRegime] = useState<CompanyRegime>("");
   const [icmsTaxpayer, setIcmsTaxpayer] = useState<TriState>("yes");
@@ -197,6 +198,7 @@ export default function SimulationV2Page() {
       setOtherBrl(draft.otherBrl);
       setTransportMode(draft.transportMode);
       setDeclarationType(draft.declarationType);
+      setAdditionsOverride(draft.additionsOverride===null?null:String(draft.additionsOverride));
       setMargin(draft.margin);
       setCompanyTaxRegime(draft.companyTaxRegime);
       setIcmsTaxpayer(draft.icmsTaxpayer);
@@ -254,7 +256,8 @@ export default function SimulationV2Page() {
     otherBrl,
     transportMode,
     declarationType,
-    additions: items.length,
+    additions: additionsOverride===null?items.length:Number(additionsOverride),
+    additionsMode: additionsOverride===null?"auto":"manual",
     targetMarginPercent: margin,
     companyTaxRegime: companyTaxRegime || "nao-informado",
     icmsTaxpayer: tri(icmsTaxpayer),
@@ -297,6 +300,9 @@ export default function SimulationV2Page() {
     const issues: string[] = [];
     const declarationStatus=assessImportDeclaration(date,declarationType);
     if(declarationStatus!=="supported") issues.push(importDeclarationMessage(declarationStatus));
+    if(!supportsSiscomexFeeDate(date))issues.push(SISCOMEX_FEE_DATE_MESSAGE);
+    if(additionsOverride!==null&&!/^\d{1,5}$/.test(additionsOverride))issues.push(ADDITIONS_MESSAGE);
+    else if(!resolveImportAdditionCount(items.length,additionsOverride===null?items.length:Number(additionsOverride),additionsOverride===null?"auto":"manual"))issues.push(ADDITIONS_MESSAGE);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) issues.push("Informe uma data de importação válida.");
     if (!BRAZILIAN_UFS.includes(destinationUf as (typeof BRAZILIAN_UFS)[number])) issues.push("Selecione uma UF de destino válida.");
     if (!Number.isFinite(exchange) || exchange <= 0) issues.push("O câmbio deve ser maior que zero.");
@@ -477,6 +483,8 @@ export default function SimulationV2Page() {
 
   const status = (result?.status || "calculated") as Status;
   const resultStyle = statusStyle[status];
+  const resolvedAdditions=additionsOverride!==null&&!/^\d{1,5}$/.test(additionsOverride)?null:resolveImportAdditionCount(items.length,additionsOverride===null?items.length:Number(additionsOverride),additionsOverride===null?"auto":"manual");
+  const visibleFee=resolvedAdditions&&supportsSiscomexFeeDate(date)&&assessImportDeclaration(date,declarationType)==="supported"?estimateSiscomexFee(resolvedAdditions.count):null;
   const futureTaxYear = assessImportTaxDate(date) === "tax_regime_2027_not_homologated";
   const changeImportDate = (value:string) => { setDate(value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined, automotiveContribution: undefined }))); invalidate(); };
 
@@ -525,7 +533,7 @@ export default function SimulationV2Page() {
       <div className="wrap simulatorWorkspace">
 
       {copiedFrom && <div role="status" style={{ background: "#eef4ff", border: "1px solid #c8d7ff", color: "#0b1530", borderRadius: 14, padding: 16, marginBottom: 18 }}>
-        <b>Cópia editável carregada</b><p style={{ marginBottom: 8 }}>As premissas e a data originais foram copiadas. Revise os dados e tratamentos fiscais, recalcule e salve como um novo estudo. O registro original permanece intacto.</p><a href={`/simulacao/${copiedFrom}`} style={{ color: "#2b65f7", fontWeight: 700 }}>Ver estudo original</a>
+        <b>Cópia editável carregada</b><p style={{ marginBottom: 8 }}>As premissas e a data originais foram copiadas. O recálculo utiliza as regras revisadas, inclusive a taxa Siscomex; os valores podem divergir do estudo original. Revise e salve como um novo estudo. O registro original permanece intacto.</p><a href={`/simulacao/${copiedFrom}`} style={{ color: "#2b65f7", fontWeight: 700 }}>Ver estudo original</a>
       </div>}
 
       <div style={{background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:16,marginBottom:18}}>
@@ -643,9 +651,18 @@ export default function SimulationV2Page() {
             </select>
           </Field>
         </div>
+        <div style={{marginTop:16,padding:15,border:"1px solid #dbe5ff",borderRadius:12,background:"#f8faff"}}>
+          <h3 style={{margin:"0 0 10px",fontSize:16,color:"#0b1530"}}>Taxa Siscomex</h3>
+          <div className="fields" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,190px),1fr))",gap:12}}>
+            <Field label="Modo de adições"><select aria-label="Modo de adições" value={additionsOverride===null?"auto":"manual"} onChange={e=>{setAdditionsOverride(e.target.value==="auto"?null:String(items.length));invalidate()}}><option value="auto">Estimativa por item</option><option value="manual">Quantidade informada</option></select></Field>
+            <Field label="Quantidade de adições"><input aria-label="Quantidade de adições" inputMode="numeric" readOnly={additionsOverride===null} value={additionsOverride??String(items.length)} onChange={e=>{setAdditionsOverride(e.target.value);invalidate()}}/></Field>
+            <div style={{alignSelf:"center"}}><small>Taxa estimada (R$)</small><div style={{fontWeight:800,fontSize:21,color:"#0b1530"}} data-siscomex-estimate>{visibleFee===null?"A validar":money(visibleFee)}</div></div>
+          </div>
+          <p style={{fontSize:13,marginBottom:0}}>Uma adição por item é apenas estimativa. Informe o total de adições da DI ou da aba Resumo da DUIMP; revise se alterar os itens. Não inclua esta taxa novamente em outras despesas. <a href={DUIMP_FEE_SOURCE} target="_blank" rel="noreferrer">Agrupamento DUIMP</a> · <a href={SISCOMEX_FEE_SOURCE} target="_blank" rel="noreferrer">Portaria ME 4.131/2021</a>.</p>
+          {!supportsSiscomexFeeDate(date)&&<p role="alert" style={{fontSize:13}}>{SISCOMEX_FEE_DATE_MESSAGE}</p>}
+        </div>
 
-        {requiresDuimp(date)&&<p style={{fontSize:13,marginTop:14,color:"#344054"}}>Novos registros somente por DUIMP desde 11/12/2026. <a href={DI_SHUTDOWN_SOURCE} target="_blank" rel="noreferrer">Notícia Siscomex 113/2026</a>. A taxa Siscomex será estimada com uma adição por item; confira o agrupamento efetivo no <a href={DUIMP_FEE_SOURCE} target="_blank" rel="noreferrer">Portal Único</a>. {declarationType==="di"&&<strong role="alert">Selecione DUIMP antes de calcular; a DI da premissa anterior foi preservada.</strong>}</p>}
-        {!requiresDuimp(date)&&<p style={{fontSize:13,marginTop:14,color:"#344054"}}>Para estudos com registro anterior a 11/12/2026, a taxa Siscomex permanece pelo motor legado; confira o valor efetivo antes de utilizar o custo histórico.</p>}
+        {requiresDuimp(date)&&<p style={{fontSize:13,marginTop:14,color:"#344054"}}>Novos registros somente por DUIMP desde 11/12/2026. <a href={DI_SHUTDOWN_SOURCE} target="_blank" rel="noreferrer">Notícia Siscomex 113/2026</a>. {declarationType==="di"&&<strong role="alert">Selecione DUIMP antes de calcular; a DI da premissa anterior foi preservada.</strong>}</p>}
         {date.startsWith("2026-12") && <p style={{fontSize:13,marginTop:14,color:"#344054"}}>Operações com registro em 2026 e liberação ou faturamento em 2027 exigem análise separada, inclusive da regra do art. 408 da LC 214/2025. Este motor ainda não calcula a virada de exercício.</p>}
         <div
           data-state-scope={isSC ? "full" : "general_rate_only"}
@@ -944,7 +961,7 @@ export default function SimulationV2Page() {
                 <div><span>Cofins-Importação <em>{sameRateLabel(result.items, (row) => taxLineRatePct(row.calculation?.taxLines?.cofinsImport))}</em></span><strong>{money(result.summary.cofinsImportBrl)}</strong></div>
                 <div><span>ICMS-Importação <em>{sameRateLabel(result.items, (row) => taxLineRatePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate)}</em></span><strong>{money(result.summary.icmsImportBrl)}</strong></div>
                 <div><span>AFRMM</span><strong>{money(result.summary.afrmmBrl)}</strong></div>
-                <div><span>Taxa Siscomex</span><strong>{money(result.summary.siscomexBrl)}</strong></div>
+                <div><span>Taxa Siscomex{result.operation?.importCharges?.siscomexEstimate ? ` · ${result.operation.importCharges.siscomexEstimate.additions} ad. ${result.operation.importCharges.siscomexEstimate.mode==="manual"?"informadas":"estimadas"}` : ""}</span><strong>{money(result.summary.siscomexBrl)}</strong></div>
                 <div><span>Armazenagem</span><strong>{money(result.summary.storageBrl)}</strong></div>
                 <div><span>Outras despesas</span><strong>{money(result.summary.otherExpensesBrl)}</strong></div>
                 <div><span>Defesa comercial</span><strong>{money(result.summary.defenseCommercialBrl)}</strong></div>

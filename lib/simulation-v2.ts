@@ -1,6 +1,6 @@
 import { isMercosurEuVehicleQuotaNcm } from "./mercosur-eu-import-preference.ts";
 import { assessImportTaxDate, importTaxDateMessage } from "./import-tax-period.ts";
-import { assessImportDeclaration, importDeclarationMessage } from "./import-declaration-period.ts";
+import { assessImportDeclaration, importDeclarationMessage, supportsSiscomexFeeDate, SISCOMEX_FEE_DATE_MESSAGE, resolveImportAdditionCount, ADDITIONS_MESSAGE } from "./import-declaration-period.ts";
 import { resolveFederalTaxes, type FederalTaxResolution } from "./federal-tax-resolution.ts";
 import { analyzeImportTaxCredits2026, type CompanyTaxRegime, type GoodsApplication } from "./tax-profile.ts";
 import {
@@ -238,7 +238,7 @@ function buildPartialIncompleteItems(
           note: "Estimativa parcial do item. Custos compartilhados foram rateados apenas para referência enquanto outros itens permanecem pendentes.",
         },
         partial: true,
-        partialNote: "Item calculado isoladamente para referência; o total consolidado da operação permanece indisponível até resolver todos os itens.",
+        partialNote: "Item calculado isoladamente como referência (uma declaração e uma adição de Siscomex); não some os parciais. O total consolidado permanece indisponível até resolver todos os itens.",
       };
     } catch {
       return base;
@@ -299,6 +299,9 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     return responseWithoutCalculation(input, [], [{code:declarationStatus,level:"blocking",scope:"operation",message:importDeclarationMessage(declarationStatus)}], "blocked");
   }
 
+  if(!supportsSiscomexFeeDate(input.date))return responseWithoutCalculation(input,[],[{code:"siscomex_period_requires_review",level:"blocking",scope:"operation",message:SISCOMEX_FEE_DATE_MESSAGE}],"blocked");
+  if(!resolveImportAdditionCount(input.items.length,input.additions,input.additionsMode))return responseWithoutCalculation(input,[],[{code:"invalid_additions",level:"blocking",scope:"operation",message:ADDITIONS_MESSAGE}],"blocked");
+
   const preflight = preflightFederal(input);
   const preflightIssues = preflight.flatMap((entry) => entry.issues);
   const unresolved = preflight.filter((entry) => entry.status === "requires_input" || entry.status === "unsupported");
@@ -320,6 +323,7 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     transportMode: input.transportMode,
     declarationType: input.declarationType,
     additions: input.additions,
+    additionsMode: input.additionsMode,
     expenses: input.expenses,
     items: input.items.map(({ targetMarginPercent: _margin, ...item }) => item),
   };
@@ -544,7 +548,7 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     },
     calculation: core.calculation,
     issues: normalizedIssues,
-    attentionPoints: [...new Set([...userFacingIssues(normalizedIssues).map((issue) => issue.message),...core.warnings.filter(w=>w.startsWith("Taxa Siscomex DUIMP estimada")||w.startsWith("Taxa Siscomex anterior ao corte"))])],
+    attentionPoints: [...new Set([...userFacingIssues(normalizedIssues).map((issue) => issue.message),...core.warnings.filter(w=>w.startsWith("Taxa Siscomex estimada"))])],
   };
 }
 
