@@ -99,7 +99,11 @@ export async function POST(req: Request) {
       // Do not include provider-supplied error text/parameters/IDs in logs.
       const allowedTypes = new Set(["api_error", "card_error", "invalid_request_error", "authentication_error", "idempotency_error", "rate_limit_error"]);
       const typeClass = allowedTypes.has(stripeError.type) ? stripeError.type : "unknown";
-      const diagnosticCode = ["stripe", String(response.status), typeClass, messageClass].join("_");
+      const paramClass =
+        stripeError.param === "line_items[0][price]" || stripeError.param === "price" ? "price" :
+        stripeError.param === "customer" ? "customer" :
+        stripeError.param === "success_url" || stripeError.param === "cancel_url" ? "url" : "unknown";
+      const diagnosticCode = ["stripe", String(response.status), typeClass, messageClass === "unknown" ? paramClass : messageClass].join("_");
       emit("failed", diagnosticCode);
       return NextResponse.json({
         error: "Não foi possível iniciar o checkout agora.",
