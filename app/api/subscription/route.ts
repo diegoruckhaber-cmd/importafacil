@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createOperationalRequest } from "../../../lib/operational-request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,21 +16,25 @@ function userClient(accessToken: string) {
 }
 
 export async function GET(req: Request) {
+  const monitor = createOperationalRequest("billing.subscription");
   try {
     const authorization = req.headers.get("authorization") || "";
     const accessToken = authorization.replace(/^Bearer\s+/i, "").trim();
     if (!accessToken) {
-      return NextResponse.json({ error: "Sessão autenticada é obrigatória." }, { status: 401 });
+      return monitor.finish(NextResponse.json({ error: "Sessão autenticada é obrigatória." }, { status: 401 }), { reasonCode: "auth_required" });
     }
 
     const supabase = userClient(accessToken);
     if (!supabase) {
-      return NextResponse.json({ error: "Autenticação do ambiente não está configurada." }, { status: 503 });
+      return monitor.finish(NextResponse.json({ error: "Autenticação do ambiente não está configurada." }, { status: 503 }), { reasonCode: "auth_unavailable" });
     }
 
     const { data: { user }, error: userError } = await supabase.auth.getUser(accessToken);
+    if (userError && (userError.name === "AuthRetryableFetchError" || (userError.status ?? 0) >= 500)) {
+      return monitor.finish(NextResponse.json({ error: "Serviço de autenticação temporariamente indisponível." }, { status: 503 }), { reasonCode: "auth_unavailable" });
+    }
     if (userError || !user) {
-      return NextResponse.json({ error: "Sua sessão expirou. Entre novamente." }, { status: 401 });
+      return monitor.finish(NextResponse.json({ error: "Sua sessão expirou. Entre novamente." }, { status: 401 }), { reasonCode: "session_invalid" });
     }
 
     const [{ data: profile, error: profileError }, { data: subscription, error: subscriptionError }] = await Promise.all([
@@ -48,15 +53,14 @@ export async function GET(req: Request) {
     ]);
 
     if (profileError || subscriptionError) {
-      console.error("Subscription status lookup failed", profileError?.code || subscriptionError?.code || "unknown");
-      return NextResponse.json({ error: "Não foi possível consultar sua assinatura." }, { status: 500 });
+      return monitor.finish(NextResponse.json({ error: "Não foi possível consultar sua assinatura." }, { status: 500 }), { reasonCode: "subscription_lookup_failed" });
     }
 
     const plan = String(profile?.plan || subscription?.plan || "FREE").toUpperCase();
     const status = subscription?.status || profile?.subscription_status || (plan === "FREE" ? "none" : "unknown");
     const currentPeriodEnd = subscription?.current_period_end || profile?.current_period_end || null;
 
-    return NextResponse.json(
+    return monitor.finish(NextResponse.json(
       {
         plan,
         status,
@@ -64,8 +68,8 @@ export async function GET(req: Request) {
         currentPeriodEnd,
       },
       { headers: { "Cache-Control": "no-store" } },
-    );
+    ));
   } catch {
-    return NextResponse.json({ error: "Não foi possível consultar sua assinatura." }, { status: 500 });
+    return monitor.finish(NextResponse.json({ error: "Não foi possível consultar sua assinatura." }, { status: 500 }), { reasonCode: "subscription_lookup_failed" });
   }
 }
