@@ -12,6 +12,7 @@ import MobileBottomNav from "../components/MobileBottomNav";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
 import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelector";
+import { isReviewedAutomotiveContribution, isReviewedTractor, isReviewedCargoVehicle, type AutomotiveContributionContext } from "../../lib/automotive-contributions-2026";
 import { automotiveIpiTreatments, automotivePropulsions, isAutomotiveIpiNcm, isAutomotiveIpiDate, selectedAutomotiveIpiTreatment, AUTOMOTIVE_IPI_SOURCE, type AutomotiveIpiContext } from "../../lib/automotive-ipi-2026";
 import { downloadSimulationReportPdf } from "../../lib/simulation-report-pdf";
 import { restoreSimulationDraft, isSimulationRecordId, type Item, type TTD, type Destination, type CompanyRegime, type TriState } from "../../lib/simulation-v2-draft";
@@ -231,7 +232,7 @@ export default function SimulationV2Page() {
   };
 
   const update = <K extends keyof Item>(id: string, key: K, value: Item[K]) => {
-    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value, ...(["ncm", "origin", "quantity", "mercosurEuOriginProofConfirmed", "mercosurEuPreferenceRequested"].includes(key) && row[key] !== value ? { mercosurEuVehicleQuotaAuthorized: "" as const } : {}), ...(["ncm","origin","quantity","name"].includes(key) && row[key] !== value && (isAutomotiveIpiNcm(row.ncm) || (key === "ncm" && isAutomotiveIpiNcm(String(value)))) ? { automotiveIpi: undefined, ...(key === "ncm" ? {ipiExCode:"",ipiBaseConfirmed:false} : {}) } : {}) } : row));
+    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value, ...(["ncm", "origin", "quantity", "mercosurEuOriginProofConfirmed", "mercosurEuPreferenceRequested"].includes(key) && row[key] !== value ? { mercosurEuVehicleQuotaAuthorized: "" as const } : {}), ...(["ncm","origin","quantity","name","weightKg","exporter","ipiExCode","ipiBaseConfirmed"].includes(key) && row[key] !== value ? { automotiveContribution: undefined } : {}), ...(["ncm","origin","quantity","name"].includes(key) && row[key] !== value && (isAutomotiveIpiNcm(row.ncm) || (key === "ncm" && isAutomotiveIpiNcm(String(value)))) ? { automotiveIpi: undefined, ...(key === "ncm" ? {ipiExCode:"",ipiBaseConfirmed:false} : {}) } : {}) } : row));
     invalidate();
   };
 
@@ -265,6 +266,7 @@ export default function SimulationV2Page() {
       ipiExCode: item.ipiExCode || undefined,
       ipiBaseConfirmed: item.ipiBaseConfirmed,
       automotiveIpi: isAutomotiveIpiNcm(item.ncm) ? item.automotiveIpi : undefined,
+      automotiveContribution: isReviewedAutomotiveContribution(item.ncm) ? item.automotiveContribution : undefined,
       iiQuotaConfirmed: tri(item.iiQuotaConfirmed),
       aeronauticalEligible: tri(item.aeronauticalEligible),
       mercosurEuPreferenceRequested: tri(item.mercosurEuPreferenceRequested),
@@ -549,7 +551,7 @@ export default function SimulationV2Page() {
 
         <div className="fields four">
           <Field label="Nome do pré-estudo"><input value={name} onChange={(e) => { setName(e.target.value); invalidate(); }} /></Field>
-          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined }))); invalidate(); }} /></Field>
+          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const, automotiveIpi: undefined, automotiveContribution: undefined }))); invalidate(); }} /></Field>
           <Field label="UF de destino" hint={HELP.destinationUf}>
             <select
               aria-label="UF de destino"
@@ -583,7 +585,7 @@ export default function SimulationV2Page() {
             />
           </Field>
           <Field label="Regime tributário da empresa">
-            <select value={companyTaxRegime} onChange={(e) => { setCompanyTaxRegime(e.target.value as CompanyRegime); invalidate(); }}>
+            <select value={companyTaxRegime} onChange={(e) => { setCompanyTaxRegime(e.target.value as CompanyRegime); setItems(rows => rows.map(row => ({...row, automotiveContribution: row.automotiveContribution ? {...row.automotiveContribution,creditBeneficiary:undefined} : undefined}))); invalidate(); }}>
               <option value="">Selecione...</option>
               <option value="lucro-real">Lucro Real</option>
               <option value="lucro-presumido">Lucro Presumido</option>
@@ -675,7 +677,7 @@ export default function SimulationV2Page() {
                   <select value={item.destination} onChange={(e) => {
                     const value = e.target.value as Destination;
                     setItems((rows) => rows.map((row) => row.id === item.id
-                      ? { ...row, destination: value, ...(value === "use_consumption" ? { ttd: "none", industrializationInSC: false } : {}) }
+                      ? { ...row, destination: value, automotiveContribution: undefined, ...(value === "use_consumption" ? { ttd: "none", industrializationInSC: false } : {}) }
                       : row));
                     invalidate();
                   }}>
@@ -690,9 +692,13 @@ export default function SimulationV2Page() {
 
               {isAutomotiveIpiNcm(item.ncm) && (
                 <AutomotiveIpiFields item={item} date={date} onTreatment={(ex,base) => {
-                  setItems(rows => rows.map(row => row.id === item.id ? {...row,ipiExCode:ex,ipiBaseConfirmed:base,automotiveIpi:undefined} : row));
+                  setItems(rows => rows.map(row => row.id === item.id ? {...row,ipiExCode:ex,ipiBaseConfirmed:base,automotiveIpi:undefined,automotiveContribution:undefined} : row));
                   invalidate();
                 }} onContext={context => update(item.id,"automotiveIpi",context)} />
+              )}
+
+              {isReviewedAutomotiveContribution(item.ncm) && (
+                <AutomotiveContributionFields item={item} date={date} regime={companyTaxRegime} onContext={context=>update(item.id,"automotiveContribution",context)} />
               )}
 
               <details className="advancedPanel" id={`advanced-${item.id}`}>
@@ -708,7 +714,7 @@ export default function SimulationV2Page() {
                       exCode={item.ipiExCode}
                       baseConfirmed={item.ipiBaseConfirmed}
                       onChange={({ exCode, baseConfirmed }) => {
-                        setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, ipiExCode: exCode, ipiBaseConfirmed: baseConfirmed } : row));
+                        setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, ipiExCode: exCode, ipiBaseConfirmed: baseConfirmed, automotiveContribution: undefined } : row));
                         invalidate();
                       }}
                     />
@@ -912,10 +918,10 @@ export default function SimulationV2Page() {
                 <div><span>Armazenagem</span><strong>{money(result.summary.storageBrl)}</strong></div>
                 <div><span>Outras despesas</span><strong>{money(result.summary.otherExpensesBrl)}</strong></div>
                 <div><span>Defesa comercial</span><strong>{money(result.summary.defenseCommercialBrl)}</strong></div>
-                <div><span>Crédito ICMS estimado</span><strong>- {money(result.summary.icmsCreditBrl)}</strong></div>
-                <div><span>Crédito IPI estimado</span><strong>- {money(result.summary.ipiCreditBrl)}</strong></div>
-                <div><span>Crédito PIS-Importação estimado</span><strong>- {money(result.summary.pisImportCreditBrl)}</strong></div>
-                <div><span>Crédito Cofins-Importação estimado</span><strong>- {money(result.summary.cofinsImportCreditBrl)}</strong></div>
+                <div><span>Crédito ICMS estimado</span><strong>{result.summary.recoverableTaxCreditsBrl == null ? "A validar" : "- "+money(result.summary.icmsCreditBrl)}</strong></div>
+                <div><span>Crédito IPI estimado</span><strong>{result.summary.recoverableTaxCreditsBrl == null ? "A validar" : "- "+money(result.summary.ipiCreditBrl)}</strong></div>
+                <div><span>Crédito PIS-Importação estimado</span><strong>{result.summary.recoverableTaxCreditsBrl == null ? "A validar" : "- "+money(result.summary.pisImportCreditBrl)}</strong></div>
+                <div><span>Crédito Cofins-Importação estimado</span><strong>{result.summary.recoverableTaxCreditsBrl == null ? "A validar" : "- "+money(result.summary.cofinsImportCreditBrl)}</strong></div>
                 <div className="costBreakdownTotal"><span>Desembolso bruto estimado</span><strong>{money(result.summary.grossDisbursementBrl)}</strong></div>
                 {result.summary.economicNetCostBrl != null && <div className="costBreakdownTotal net"><span>Custo econômico líquido estimado</span><strong>{money(result.summary.economicNetCostBrl)}</strong></div>}
               </div>
@@ -961,8 +967,8 @@ export default function SimulationV2Page() {
                           <td><span className="ncmPill">{row.ncm}</span></td>
                           <td>{pct(row.federal?.ii?.rate)}</td>
                           <td>{pct(row.federal?.ipi?.rate)}</td>
-                          <td>{taxLineRatePct(row.calculation?.taxLines?.pisImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.pisImport)!)}</td>
-                          <td>{taxLineRatePct(row.calculation?.taxLines?.cofinsImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.cofinsImport)!)}</td>
+                          <td>{taxLineRatePct(row.calculation?.taxLines?.pisImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.pisImport)!)}{row.federal?.automotiveContributions && row.calculation?.taxLines?.pisImport?.base != null && <small className="itemStatus">Base {money(row.calculation.taxLines.pisImport.base)}</small>}</td>
+                          <td>{taxLineRatePct(row.calculation?.taxLines?.cofinsImport) == null ? "-" : pct(taxLineRatePct(row.calculation?.taxLines?.cofinsImport)!)}{row.federal?.automotiveContributions?.additionalRate > 0 && <small className="itemStatus">Inclui adicional 0,60 p.p.</small>}</td>
                           <td>{pct(taxLineRatePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate)}</td>
                           <td>{row.federal?.defenseCommercial?.rate == null ? "-" : `${Number(row.federal.defenseCommercial.rate).toLocaleString("pt-BR",{maximumFractionDigits:2})}${row.federal.defenseCommercial.unit === "AD_VALOREM" ? "%" : " " + String(row.federal.defenseCommercial.unit || "")}`}</td>
                           <td>{money(row.commercial?.breakEvenPricePerUnitBrl)}</td>
@@ -1104,6 +1110,28 @@ function renderAttentionPoint(point: string) {
     }
     return <span key={index}>{part}</span>;
   });
+}
+
+function AutomotiveContributionFields({item,date,regime,onContext}: {item:Item;date:string;regime:CompanyRegime;onContext:(context:AutomotiveContributionContext)=>void}) {
+  const tractor=isReviewedTractor(item.ncm), cargo=isReviewedCargoVehicle(item.ncm);
+  const resale=item.destination==="commercial_resale";
+  const context=item.automotiveContribution ?? {};
+  const statutory=tractor?48.1:30.2;
+  const requiresReduction=resale && (tractor || (cargo && context.cargoEligible===true)) && date>="2026-04-01";
+  const requiresCredit=regime==="lucro-real" && item.destination!=="use_consumption";
+  const set=<K extends keyof AutomotiveContributionContext>(key:K,value:AutomotiveContributionContext[K])=>onContext({...context,[key]:value,...(key==="cargoEligible"?{reductionTreatment:undefined}:{})});
+  if(!tractor && !cargo && !requiresCredit) return null;
+  return <section data-treatment-field={`${item.id}-contributions`} style={{marginTop:16,padding:15,borderRadius:12,border:"1px solid #dbe5ff",background:"#f8faff",color:"#344054"}}>
+    <strong>PIS e Cofins-Importação · tratamento automotivo</strong>
+    <p>Alíquotas nominais: PIS 2,62% e Cofins 12,57%, antes de adicional e redução de base. Confirme os tratamentos no TTCE/DI/Duimp.</p>
+    {isAutomotiveIpiDate(date) ? <div className="fields" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))",gap:12}}>
+      {tractor && <Field label="Adicional Cofins (0,60 p.p.)"><select value={context.additionalCofins??""} onChange={e=>set("additionalCofins",(e.target.value||undefined) as AutomotiveContributionContext["additionalCofins"])}><option value="">A confirmar no TTCE</option><option value="not_applies">Não incide — confirmado</option><option value="applies">Incide — confirmado</option></select></Field>}
+      {cargo && resale && <Field label="Caminhão elegível à redução de base" hint="Chassi com carga útil ≥ 1.800 kg ou monobloco ≥ 1.500 kg, conforme especificações da RFB."><select value={context.cargoEligible===undefined?"":context.cargoEligible?"yes":"no"} onChange={e=>set("cargoEligible",e.target.value===""?undefined:e.target.value==="yes")}><option value="">A confirmar</option><option value="yes">Atende às especificações da RFB</option><option value="no">Não atende</option></select></Field>}
+      {requiresReduction && <Field label="Redução de base confirmada no TTCE"><select value={context.reductionTreatment??""} onChange={e=>set("reductionTreatment",(e.target.value||undefined) as AutomotiveContributionContext["reductionTreatment"])}><option value="">A confirmar no TTCE</option><option value="statutory">{statutory.toLocaleString("pt-BR")}% — integral confirmado</option><option value="lc224">{Number((statutory*.9).toFixed(2)).toLocaleString("pt-BR")}% — corte linear confirmado</option></select></Field>}
+      {requiresCredit && <Field label="Direito ao crédito PIS/Cofins da empresa simulada"><select value={context.creditBeneficiary??""} onChange={e=>set("creditBeneficiary",(e.target.value||undefined) as AutomotiveContributionContext["creditBeneficiary"])}><option value="">A validar — custo líquido pendente</option><option value="own_importer">Importador por conta própria — direito confirmado</option><option value="account_order_beneficiary">Adquirente conta e ordem — direito confirmado</option><option value="not_entitled">Sem direito ao crédito — confirmado</option></select></Field>}
+    </div> : <p>Tratamento disponível apenas para 2026.</p>}
+    <p style={{fontSize:12,marginBottom:0}}><a href="https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l10.865compilado.htm" target="_blank" rel="noreferrer">Lei 10.865/2004, arts. 7º, 8º, 15, 17 e 18</a>. O adicional de Cofins não gera crédito.</p>
+  </section>;
 }
 
 function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
@@ -1387,4 +1415,5 @@ function ItemNum({
 function Check({ label, checked, set }: { label: string; checked: boolean; set: (value: boolean) => void }) {
   return <label><input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />{label}</label>;
 }
+
 
