@@ -9,7 +9,7 @@ import { supabase, supabaseUrl } from "../../lib/supabase";
 import { BRAZILIAN_UFS } from "../../lib/state-jurisdiction-registry";
 import { SIMULATOR_FIELD_GUIDANCE as HELP } from "../../lib/simulator-field-guidance";
 import MobileBottomNav from "../components/MobileBottomNav";
-import { isEuropeanUnionOrigin } from "../../lib/mercosur-eu-import-preference";
+import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
 import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelector";
 import { downloadSimulationReportPdf } from "../../lib/simulation-report-pdf";
@@ -92,6 +92,7 @@ const makeItem = (n: number, margin = 20): Item => ({
   mercosurEuPreferentialIiRate: null,
   mercosurEuQuotaRequired: "",
   mercosurEuQuotaAvailable: "",
+  mercosurEuVehicleQuotaAuthorized: "",
   ttd: "none",
   destination: "commercial_resale",
   validConcession: false,
@@ -229,7 +230,7 @@ export default function SimulationV2Page() {
   };
 
   const update = <K extends keyof Item>(id: string, key: K, value: Item[K]) => {
-    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value } : row));
+    setItems((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value, ...(["ncm", "origin", "quantity", "mercosurEuOriginProofConfirmed", "mercosurEuPreferenceRequested"].includes(key) && row[key] !== value ? { mercosurEuVehicleQuotaAuthorized: "" as const } : {}) } : row));
     invalidate();
   };
 
@@ -266,9 +267,10 @@ export default function SimulationV2Page() {
       aeronauticalEligible: tri(item.aeronauticalEligible),
       mercosurEuPreferenceRequested: tri(item.mercosurEuPreferenceRequested),
       mercosurEuOriginProofConfirmed: tri(item.mercosurEuOriginProofConfirmed),
-      mercosurEuPreferentialIiRate: item.mercosurEuPreferentialIiRate ?? undefined,
-      mercosurEuQuotaRequired: tri(item.mercosurEuQuotaRequired),
-      mercosurEuQuotaAvailable: tri(item.mercosurEuQuotaAvailable),
+      mercosurEuPreferentialIiRate: isMercosurEuVehicleScope(item.ncm) ? undefined : item.mercosurEuPreferentialIiRate ?? undefined,
+      mercosurEuQuotaRequired: isMercosurEuVehicleScope(item.ncm) ? undefined : tri(item.mercosurEuQuotaRequired),
+      mercosurEuQuotaAvailable: isMercosurEuVehicleScope(item.ncm) ? undefined : tri(item.mercosurEuQuotaAvailable),
+      mercosurEuVehicleQuotaAuthorized: isMercosurEuVehicleQuotaNcm(item.ncm) ? tri(item.mercosurEuVehicleQuotaAuthorized) : undefined,
       ttd: isSC ? item.ttd : "none",
       destination: item.destination,
       validConcession: isSC ? item.validConcession : false,
@@ -545,7 +547,7 @@ export default function SimulationV2Page() {
 
         <div className="fields four">
           <Field label="Nome do pré-estudo"><input value={name} onChange={(e) => { setName(e.target.value); invalidate(); }} /></Field>
-          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); invalidate(); }} /></Field>
+          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const }))); invalidate(); }} /></Field>
           <Field label="UF de destino" hint={HELP.destinationUf}>
             <select
               aria-label="UF de destino"
@@ -732,6 +734,27 @@ export default function SimulationV2Page() {
                           <option value="no">Não disponível</option>
                         </select>
                       </Field>
+                      {isMercosurEuVehicleQuotaNcm(item.ncm) ? (
+                        <>
+                          <Field label="Cota 15V • LPCO/LI autorizado" hint="Confirme licença válida para todas as unidades. Se apenas parte estiver autorizada, separe os itens.">
+                            <select value={item.mercosurEuVehicleQuotaAuthorized} onChange={(e) => update(item.id, "mercosurEuVehicleQuotaAuthorized", e.target.value as TriState)}>
+                              <option value="">Não confirmado - manter II normal</option>
+                              <option value="yes">Sim, autorização válida para todas as unidades</option>
+                              <option value="no">Não autorizada / fora da cota</option>
+                            </select>
+                          </Field>
+                          <div className="euPreferenceNote">
+                            Categoria 15V: desconto de 50% sobre a menor alíquota entre oferta e NMF. Cota brasileira compartilhada de 21.333 unidades até 31/12/2026. A autorização é declarada pelo usuário; o sistema não consulta saldo nem emite LPCO.
+                            <a href={MERCOSUR_EU_VEHICLE_QUOTA_SOURCE} target="_blank" rel="noreferrer">Consultar Portaria SECEX 491/2026 ↗</a>
+                          </div>
+                        </>
+                      ) : isMercosurEuVehicleScope(item.ncm) ? (
+                        <div className="euPreferenceNote">
+                          Tratamento automotivo específico ainda não homologado para esta NCM. O II normal será mantido, inclusive para elétricos e híbridos fora da lista 15V.
+                          <a href="https://www.gov.br/siscomex/pt-br/acordos-comerciais/preferencias-tarifarias" target="_blank" rel="noreferrer">Consultar preferência oficial ↗</a>
+                        </div>
+                      ) : (
+                        <>
                       <Field label="II preferencial final %" hint="Informe a alíquota aplicável; zero somente quando confirmado.">
                         <OptionalRateInput value={item.mercosurEuPreferentialIiRate} onChange={(value) => update(item.id, "mercosurEuPreferentialIiRate", value)} />
                       </Field>
@@ -755,6 +778,8 @@ export default function SimulationV2Page() {
                         Origem UE detectada. O ImportaFácil só reduz o II quando a preferência, a prova de origem e a alíquota final aplicável estiverem confirmadas. Caso contrário, mantém a TEC vigente.
                         <a href="https://www.gov.br/siscomex/pt-br/acordos-comerciais/preferencias-tarifarias" target="_blank" rel="noreferrer">Consultar preferência oficial ↗</a>
                       </div>
+                        </>
+                      )}
                     </>
                   )}
                   {isSC && (
@@ -967,7 +992,7 @@ export default function SimulationV2Page() {
                           <td>
                             <strong>{row.name}</strong>
                             {row.partial && <small className="itemStatus">Estimativa parcial isolada</small>}
-                            {euPotential && <small className={`preferenceStatus ${euApplied ? "applied" : "pending"}`}>{euApplied ? "Mercosul-UE aplicado" : "Preferência Mercosul-UE identificada - ainda não aplicada ao resultado"}</small>}
+                            {euPotential && <small className={`preferenceStatus ${euApplied ? "applied" : "pending"}`}>{euApplied ? (row.calculation ? "Mercosul-UE aplicado" : "II preferencial definido - custo pendente") : "Preferência Mercosul-UE identificada - ainda não aplicada ao resultado"}</small>}
                           </td>
                           <td><span className="ncmPill">{row.ncm}</span></td>
                           <td>{row.federal?.ii?.rate == null ? "A validar" : pct(row.federal.ii.rate)}</td>

@@ -45,6 +45,19 @@ export function buildSimulationV2LegalTrace(result: any): SimulationLegalTraceEn
       });
     }
 
+    const preference = item?.federal?.mercosurEuPreference;
+    const vehicle15V = preference?.vehicle15V;
+    if (vehicle15V) {
+      entries.push({
+        itemId, area: "federal", treatment: "Mercosul-UE • Cota 15V", 
+        status: preference.appliedPreference ? "aplicada" : "não aplicada",
+        legalFoundation: vehicle15V.legalBasis,
+        source: "Siscomex / SECEX",
+        sourceUrl: vehicle15V.sourceUrl,
+        validFrom: vehicle15V.validFrom, validUntil: vehicle15V.validUntil,
+        reason: compact([vehicle15V.selectedBaseRate != null ? `Base de oferta: ${vehicle15V.baseOfferRate}%; menor base NMF/oferta: ${vehicle15V.selectedBaseRate}%; desconto intraquota: 50%.` : undefined, ...(preference.warnings ?? [])]).join(" "),
+      });
+    }
     const defense = item?.federal?.defenseCommercial;
     if (defense && defense.status !== "not_applicable") {
       entries.push({
