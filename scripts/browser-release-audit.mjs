@@ -16,7 +16,8 @@ const part=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
 const token=part({alg:"HS256",typ:"JWT"})+"."+part({sub:user.id,role:"authenticated",aud:"authenticated",exp,iat:exp-3600})+".synthetic";
 const session={access_token:token,refresh_token:"synthetic-refresh",token_type:"bearer",expires_in:3600,expires_at:exp,user};
 let plan="FREE", saved=[], attempts=[], ownerFilters=[], saveKeys=new Map(), simulatedFailure=true, historyFailure=false, latestCalculation=null, authCalls=0, recoverCalls=0, checkoutCalls=0, portalCalls=0, updateCalls=0, logoutCalls=0, profileFailure=false, profileReads=0, simulationReads=0, failedLogin=false, unknownRecovery=false;
-const json=(route,data,status=200)=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,PUT,DELETE"},body:JSON.stringify(data)});
+const supportTrace="1fcda9c6-d74c-4731-9dd1-2b0ae9c0f114";
+const json=(route,data,status=200,extra={})=>route.fulfill({status,contentType:"application/json",headers:{"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS,PATCH,PUT,DELETE",...extra},body:JSON.stringify(data)});
 await context.route("**/*",async route=>{
  const u=new URL(route.request().url()), p=u.pathname,method=route.request().method();
  if(u.hostname==="fixture.invalid"){
@@ -39,6 +40,13 @@ await context.route("**/*",async route=>{
  // Fail closed: no external network request from the browser, including Stripe.
  if(u.origin!==base)return route.abort();
  if(p==="/api/subscription")return json(route,{plan,status:plan==="PRO"?"active":"none",currentPeriodEnd:null});
+ if(p==="/api/simulations"&&method==="GET"){
+  assert.equal(route.request().headers().authorization,"Bearer "+token);
+  simulationReads++;
+  if(historyFailure)return json(route,{error:"History temporarily unavailable"},503,{"x-importafacil-trace-id":supportTrace});
+  const offset=Number(u.searchParams.get("offset")||0), limit=Number(u.searchParams.get("limit")||50);
+  return json(route,{simulations:saved.slice(offset,offset+limit),hasMore:saved.length>offset+limit,nextOffset:offset+limit,officialCount:offset===0?saved.filter(s=>s.server_execution!=null).length:null});
+ }
  if(p==="/api/simulations"&&method==="POST"){
   const body=route.request().postDataJSON(); attempts.push(body.requestId);
   assert.equal(route.request().headers().authorization,"Bearer "+token);
@@ -179,6 +187,7 @@ try{
  historyFailure=true;
  await page.goto(base+"/dashboard");
  await visible(page.getByText("Histórico temporariamente indisponível.",{exact:true}));
+ await visible(page.getByText(new RegExp(supportTrace)));
  historyFailure=false;
  await click("Tentar novamente");
  await visible(page.getByText("Auditoria E2E sintética",{exact:true}));
