@@ -650,7 +650,7 @@ export default function SimulationV2Page() {
           }}>+ Adicionar item</button>
         </div>
 
-        <div style={{ display: "grid", gap: 18 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)", gap: 18 }}>
           {items.map((item, index) => (
             <article key={item.id} className="miniCard" style={{ padding: 20 }}>
               <div className="resultTop">
@@ -1035,7 +1035,7 @@ export default function SimulationV2Page() {
                       {(() => {
                         const issue = result.issues?.find((candidate: any) => candidate.message === point);
                         const itemId = issue?.itemId;
-                        if (!itemId) return null;
+                        if (!itemId || (issue.level === "warning" && point.includes("IPI final") && point.includes("Enquadramento declarado"))) return null;
                         const lower = point.toLowerCase();
                         const action = issue.code?.includes("defense") ? "exporter"
                           : lower.includes("tipi") || lower.includes("ipi") && lower.includes("ex") ? "ipi"
@@ -1117,7 +1117,7 @@ function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
   const set = <K extends keyof AutomotiveIpiContext>(k: K,v: AutomotiveIpiContext[K]) => onContext({...a,[k]:v,...(k==="confirmed" ? {} : {confirmed:false})});
   const criteria = selected && selected.note !== "none";
   const energyLabels = {gasoline:"Gasolina",diesel:"Diesel",ethanol:"Etanol",flex:"Flex-fuel"};
-  return <section data-treatment-field={`${item.id}-ipi`} style={{marginTop:16,padding:15,borderRadius:12,border:"1px solid #dbe5ff",background:"#f8faff",color:"#344054"}}>
+  return <section className="automotiveIpiPanel" data-treatment-field={`${item.id}-ipi`} style={{marginTop:16,padding:15,borderRadius:12,border:"1px solid #dbe5ff",background:"#f8faff",color:"#344054"}}>
     <b>IPI automotivo · TIPI 2026</b>
     <p style={{fontSize:13,margin:"6px 0 12px"}}>Selecione o enquadramento e informe os critérios técnicos comprovados. <a href={AUTOMOTIVE_IPI_SOURCE} target="_blank" rel="noreferrer">Decreto nº 12.549/2025</a>.</p>
     {!isAutomotiveIpiDate(date) ? <p>Tratamento homologado somente para datas de 2026.</p> : <>
@@ -1156,10 +1156,10 @@ function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
         </>}
         {selected && selected.note==="none" && <p style={{fontSize:13}}>O tratamento selecionado não integra a NC (87-14); aplica-se a base TIPI indicada.</p>}
       </div>
-      {selected && <div style={{marginTop:12}}>
+      {selected && <div className="fields" style={{marginTop:12,gridTemplateColumns:"minmax(0,1fr)"}}>
         <Field label="Enquadramento documental confirmado?" hint="Veículo novo completo importado; sem NC (87-15) e sem regime especial. Verifique os critérios informados e as exigências do Programa MOVER. O sistema não verifica documentos nem concede autorização.">
           <select value={a.confirmed===true ? "yes" : ""} onChange={e=>set("confirmed",e.target.value==="yes")}>
-            <option value="">Pendente de conferência</option><option value="yes">Confirmo o enquadramento e os dados informados</option>
+            <option value="">Pendente de conferência</option><option value="yes">Confirmado</option>
           </select>
         </Field>
       </div>}
