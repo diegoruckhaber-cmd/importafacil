@@ -9,6 +9,7 @@ export type TributaryOperation = {
   ipiRate: number;
   pisImportRate: number;
   cofinsImportRate: number;
+  contributionBaseReductionPercent?: number;
   icmsRate: number;
   otherBrl?: number;
   icmsTaxableAdditionsBrl?: number;
@@ -98,7 +99,9 @@ export function calculateTributaryOperation(o: TributaryOperation): TributaryRes
   const ipiValue = ipiBase * ipiRate;
   const ipi = taxLine(ipiBase, ipiRate, ipiValue);
 
-  const pisCofinsBase = valorAduaneiro;
+  const reduction = o.contributionBaseReductionPercent ?? 0;
+  if (!Number.isFinite(reduction) || reduction < 0 || reduction > 100) throw new Error("Redução da base de PIS/Cofins inválida.");
+  const pisCofinsBase = valorAduaneiro * (1 - reduction / 100);
   const pisRate = pct(o.pisImportRate);
   const pisValue = pisCofinsBase * pisRate;
   const pisImport = taxLine(pisCofinsBase, pisRate, pisValue);
@@ -137,3 +140,4 @@ export function calculateTributaryOperation(o: TributaryOperation): TributaryRes
       : undefined,
   };
 }
+

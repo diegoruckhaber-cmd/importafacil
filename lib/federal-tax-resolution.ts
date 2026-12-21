@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {resolveAutomotiveContributions2026, type AutomotiveContributionContext, type AutomotiveContributionResolution} from "./automotive-contributions-2026.ts";
 import { isAutomotiveIpiNcm, automotiveIpiTreatments, calculateAutomotiveIpi2026, AUTOMOTIVE_IPI_SOURCE, AUTOMOTIVE_IPI_START, AUTOMOTIVE_IPI_END, type AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import path from "node:path";
 import { resolveCofinsImport2026 } from "./federal-2026-import-rules.ts";
@@ -55,6 +56,7 @@ export type FederalTaxResolution = {
   pisImportRate: number;
   cofinsImportRate: number;
   cofinsDisplayRate: number;
+  automotiveContributions?: AutomotiveContributionResolution;
   iiRate: number | null;
   ipiRate: number | null;
   automatic: { pisImport: boolean; cofinsImport: boolean; ii: boolean; ipi: boolean };
@@ -76,6 +78,8 @@ export type FederalTaxResolutionInput = {
   ipiExCode?: string;
   ipiBaseConfirmed?: boolean;
   automotiveIpi?: AutomotiveIpiContext;
+  automotiveContribution?: AutomotiveContributionContext;
+  destination?: string;
   aeronauticalEligible?: boolean;
   statutoryIIRate?: number;
   reducedIIRate?: number;
@@ -240,32 +244,35 @@ export function resolveFederalTaxesFromSnapshot(input: FederalTaxResolutionInput
   if (ipi.source) sources.push(ipi.source);
 
   const statutoryContributions = ncm.length === 8 ? resolveImportContributionRates(ncm) : { pisImportRate: 2.1, cofinsImportRate: 9.65, source: "Lei nº 10.865/2004 — alíquotas gerais" };
-  const pisImportRate = input.pisImportRate ?? statutoryContributions.pisImportRate;
-  let cofinsImportRate = input.cofinsStandardRate ?? statutoryContributions.cofinsImportRate;
+  const automotiveContributions = ncm.length === 8 ? resolveAutomotiveContributions2026(ncm,date,input.destination,input.automotiveContribution) : undefined;
+  if (automotiveContributions?.status === "requires_input") blockingIssues.push("automotive_contributions_requires_input");
+  const pisImportRate = automotiveContributions?.pisRate ?? input.pisImportRate ?? statutoryContributions.pisImportRate;
+  let cofinsImportRate = automotiveContributions?.cofinsRate ?? input.cofinsStandardRate ?? statutoryContributions.cofinsImportRate;
   let cofinsDisplayRate = Math.round(cofinsImportRate * 100) / 100;
-  if (input.cofinsReducedBenefit || input.cofinsAdditional060) {
+  if (!automotiveContributions && (input.cofinsReducedBenefit || input.cofinsAdditional060)) {
     const legacyCofins = resolveCofinsImport2026({ date: date as `${number}-${number}-${number}`, standardRate: input.cofinsStandardRate, reducedBenefit: input.cofinsReducedBenefit, additional060: input.cofinsAdditional060 });
     cofinsImportRate = legacyCofins.effectiveRate;
     cofinsDisplayRate = legacyCofins.displayRate;
   }
   sources.push(statutoryContributions.source);
 
-  const warnings = [...ii.warnings, ...ipi.warnings];
+  const warnings = [...ii.warnings, ...ipi.warnings, ...(automotiveContributions?.warnings ?? [])];
   return {
     ncm: ncm || undefined,
     pisImportRate,
     cofinsImportRate,
     cofinsDisplayRate,
+    ...(automotiveContributions ? {automotiveContributions} : {}),
     iiRate: ii.rate,
     ipiRate: ipi.rate,
-    automatic: { pisImport: input.pisImportRate == null, cofinsImport: input.cofinsStandardRate == null, ii: ii.automatic, ipi: ipi.automatic },
+    automatic: { pisImport: !automotiveContributions && input.pisImportRate == null, cofinsImport: !automotiveContributions && input.cofinsStandardRate == null, ii: ii.automatic, ipi: ipi.automatic },
     warnings,
     sources: [...new Set(sources)],
     blockingIssues,
     ii,
     ipi,
-    pisImport: { rate: pisImportRate, automatic: input.pisImportRate == null, source: statutoryContributions.source },
-    cofinsImport: { rate: cofinsImportRate, automatic: input.cofinsStandardRate == null, source: statutoryContributions.source },
+    pisImport: { rate: pisImportRate, automatic: !automotiveContributions && input.pisImportRate == null, source: statutoryContributions.source },
+    cofinsImport: { rate: cofinsImportRate, automatic: !automotiveContributions && input.cofinsStandardRate == null, source: statutoryContributions.source },
     snapshot: { mdicPublished: snapshot.sources.mdic?.published ?? null, tipiUpdated: snapshot.sources.rfbTipi?.updated ?? null },
   };
 }
@@ -340,3 +347,4 @@ export function applyAutomotiveIpiReview(input: FederalTaxResolutionInput, snaps
     ],
   };
 }
+

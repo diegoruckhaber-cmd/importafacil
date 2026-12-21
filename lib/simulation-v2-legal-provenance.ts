@@ -45,6 +45,13 @@ export function buildSimulationV2LegalTrace(result: any): SimulationLegalTraceEn
       });
     }
 
+    const contributions = item?.federal?.automotiveContributions;
+    if (contributions) {
+      entries.push({itemId, area:"federal", treatment:"PIS/Cofins automotivos", status:contributions.status,
+        legalFoundation:contributions.legalBasis, source:"Lei nº 10.865/2004 / TTCE (confirmações do usuário)", sourceUrl:contributions.sourceUrl,
+        validFrom:"2026-01-01",validUntil:"2026-12-31",
+        reason:compact([...(contributions.warnings ?? []), item.calculation?.taxLines?.pisImport?.base != null ? "Base de cálculo PIS/Cofins: R$ "+Number(item.calculation.taxLines.pisImport.base).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+"." : undefined, ...((item.creditAnalysis?.warnings ?? []) as string[]).filter(w=>/automotivos|Adicional de Cofins|empresa simulada/.test(w))]).join(" ")});
+    }
     const preference = item?.federal?.mercosurEuPreference;
     const vehicle15V = preference?.vehicle15V;
     if (vehicle15V) {
@@ -100,3 +107,4 @@ export function formatSimulationV2LegalTrace(entry: SimulationLegalTraceEntry) {
   const reason = entry.reason ? ` Observação: ${entry.reason}` : "";
   return `${entry.itemId} · ${entry.treatment} · ${entry.status}.${foundation}${validity}${source}${url}${reason}`.replace(/\.\s*\./g, ".");
 }
+

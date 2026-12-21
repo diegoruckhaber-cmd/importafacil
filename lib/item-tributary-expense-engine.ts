@@ -6,6 +6,7 @@ export type ItemTributaryInput = CostAllocationInput & {
   ipiRate: number;
   pisImportRate: number;
   cofinsImportRate: number;
+  contributionBaseReductionPercent?: number;
   icmsRate: number;
   importDate?: `${number}-${number}-${number}`;
   iiLegalFoundation?: string;
@@ -152,6 +153,7 @@ export function calculateItemTributaryOperation(
       ipiRate: item.ipiRate,
       pisImportRate: item.pisImportRate,
       cofinsImportRate: item.cofinsImportRate,
+      contributionBaseReductionPercent: item.contributionBaseReductionPercent,
       icmsRate: item.icmsRate,
       icmsTaxableAdditionsBrl: bucket.icmsImportBase,
       otherBrl: bucket.operational + bucket.conditional,
@@ -195,3 +197,4 @@ export function calculateItemTributaryOperation(
     warnings,
   };
 }
+

@@ -56,7 +56,10 @@ export function analyzeImportTaxCredits(
 
 export type GoodsApplication = "commercial_resale" | "industrialization" | "use_consumption";
 
+import type { AutomotiveContributionContext } from "./automotive-contributions-2026.ts";
+
 export type ImportTaxCredit2026Input = {
+  automotiveContribution?: { additionalCofinsBrl: number; creditBeneficiary?: AutomotiveContributionContext["creditBeneficiary"] };
   date: string;
   regime: CompanyTaxRegime;
   application: GoodsApplication;
@@ -145,8 +148,20 @@ export function analyzeImportTaxCredits2026(input: ImportTaxCredit2026Input): Im
   }
 
   const pisCofinsCreditable = input.regime === "lucro-real" && resaleOrIndustrialization;
-  const pisImportCredit = pisCofinsCreditable ? credit(input.taxes.pisImport) : 0;
-  const cofinsImportCredit = pisCofinsCreditable ? credit(input.taxes.cofinsImport) : 0;
+  const auto = input.automotiveContribution;
+  const creditRole = auto?.creditBeneficiary;
+  const autoCreditPending = Boolean(auto && pisCofinsCreditable && creditRole !== "own_importer" && creditRole !== "account_order_beneficiary" && creditRole !== "not_entitled");
+  const contributionCreditable = pisCofinsCreditable && !autoCreditPending && creditRole !== "not_entitled";
+  const pisImportCredit = contributionCreditable ? credit(input.taxes.pisImport) : 0;
+  const cofinsImportCredit = contributionCreditable ? credit(input.taxes.cofinsImport - (auto?.additionalCofinsBrl ?? 0)) : 0;
+  if (auto) {
+    legalBasis.push("Lei nº 10.865/2004, arts. 15, § 1º-A, 17, § 2º-A e 18 (adicional Cofins não creditável; conta e ordem: crédito do adquirente).");
+    if (autoCreditPending) warnings.push("Créditos automotivos: confirme o beneficiário legal e o direito ao crédito da empresa simulada. Custo líquido a validar.");
+    if (pisCofinsCreditable && creditRole === "own_importer") warnings.push("Créditos automotivos: direito confirmado pelo usuário para importador por conta própria.");
+    if (pisCofinsCreditable && creditRole === "account_order_beneficiary") warnings.push("Créditos automotivos: direito confirmado pelo usuário para adquirente em conta e ordem.");
+    if (creditRole === "not_entitled") warnings.push("Crédito de PIS/Cofins não apropriado: empresa simulada declarada sem direito.");
+    if (auto.additionalCofinsBrl > 0) warnings.push("Adicional de Cofins-Importação excluído dos créditos recuperáveis.");
+  }
 
   if (input.regime === "lucro-real" && resaleOrIndustrialization) {
     warnings.push("Créditos de PIS/Cofins-Importação estimados pelo regime não cumulativo; regimes monofásicos, alíquota zero, isenções e demais vedações específicas da NCM devem ser validados.");
@@ -158,7 +173,7 @@ export function analyzeImportTaxCredits2026(input: ImportTaxCredit2026Input): Im
     warnings.push("No Simples Nacional, não foram apropriados créditos de ICMS, IPI, PIS ou Cofins.");
   }
 
-  const totalRecoverableCredits = icmsCredit == null
+  const totalRecoverableCredits = icmsCredit == null || autoCreditPending
     ? null
     : icmsCredit + ipiCredit + pisImportCredit + cofinsImportCredit;
 
@@ -175,3 +190,4 @@ export function analyzeImportTaxCredits2026(input: ImportTaxCredit2026Input): Im
     legalBasis,
   };
 }
+
