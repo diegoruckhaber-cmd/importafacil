@@ -135,6 +135,7 @@ export function restoreSimulationDraft(source: CopySource): EditableDraft {
     const sameNcmPositionAfterFractionation = bool(i.sameNcmPositionAfterFractionation);
     const decree2128Prohibited = bool(i.decree2128Prohibited);
     if (destinationUf !== "SC" && (ttd !== "none" || validConcession || importEntryInSC || industrializationInSC || !sameNcmPositionAfterFractionation || decree2128Prohibited)) incompatible();
+    if (i.mercosurEuVehicleQuotaAuthorized !== undefined) bool(i.mercosurEuVehicleQuotaAuthorized);
     const ncm = str(i.ncm);
     const origin = str(i.origin);
     if (!/^\d{8}$/.test(ncm) || !origin.trim()) incompatible();
