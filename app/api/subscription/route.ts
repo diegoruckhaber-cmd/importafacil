@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { createClient } from "@supabase/supabase-js";
 import { createOperationalRequest } from "../../../lib/operational-request.ts";
 
