@@ -21,3 +21,6 @@ Fora da cota, sem prova, sem licença, após vigência ou com tratamento concorr
 - Oferta 14%, NMF 14%: 7%; NMF de 12,3%: 6,1%.
 - 11 mil unidades autorizadas + 11 mil em outra linha supera 21.333: nenhuma preferência intraquota no cenário.
 - Data 2027 segue bloqueada pelo guardião oficial do regime tributário.
+
+## Pendência independente do IPI
+O catálogo TIPI de novembro/2026 mantém a NCM 87032310 em validação de vigência e notas complementares. A determinação de II 15V é exibida mesmo quando IPI exige input, sem total consolidado, sem liberação de relatório oficial. O limite compartilhado é preservado também nos resultados parciais. O teste V2 completo usa uma linha 15V com II e IPI já resolvidos pelo catálogo, sem substituir dados oficiais.
