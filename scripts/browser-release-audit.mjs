@@ -369,7 +369,10 @@ try{
  await page.locator('input[type="date"]').fill("2026-12-11");
  await visible(page.getByText(/Selecione DUIMP antes de calcular/));
  assert.equal(await page.getByLabel("Declaração",{exact:true}).inputValue(),"di","do not silently mutate the historical declaration");
- assert.equal(await page.getByLabel("Declaração",{exact:true}).locator('option[value="di"]').isDisabled(),true);
+ assert.equal(await page.getByLabel("Declaração",{exact:true}).locator('option[value="di"]').evaluate(el=>el.disabled),true,"native DI option must be disabled");
+ await click("Calcular importação");
+ await visible(page.getByText("Revise os dados antes de calcular",{exact:true}));
+ await visible(page.getByText(/Novos registros de DI\/DSI não são permitidos/));
  await page.getByLabel("Declaração",{exact:true}).selectOption("duimp");
  await visible(page.getByText(/Novos registros somente por DUIMP/));
  await click("Formar preço de venda 2027");
