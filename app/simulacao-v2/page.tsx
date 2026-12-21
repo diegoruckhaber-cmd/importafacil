@@ -1141,7 +1141,7 @@ function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
             </select>
           </Field>
           <Field label="Potência (kW)" hint="ISO 1585:2020; maior potência se bicombustível.">
-            <input type="number" min="0.01" step="any" value={a.powerKw ?? ""} onChange={e=>set("powerKw",e.target.value && e.target.valueAsNumber>0 && Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : undefined)} placeholder="kW" />
+            <AutomotivePowerInput key={item.ncm + ":" + item.ipiExCode + ":" + date} value={a.powerKw} onChange={value=>set("powerKw",value)} />
           </Field>
           <Field label="Segurança veicular" hint="Item 5 do Anexo IV, Decreto 12.549/2025">
             <select value={a.safety===undefined ? "" : a.safety ? "yes" : "no"} onChange={e=>set("safety",e.target.value==="" ? undefined : e.target.value==="yes")}>
@@ -1165,6 +1165,23 @@ function AutomotiveIpiFields({item,date,onTreatment,onContext}: {
       </div>}
     </>}
   </section>;
+}
+
+function AutomotivePowerInput({value,onChange}: {value?:number;onChange:(value?:number)=>void}) {
+  const format = (v?:number) => v === undefined ? "" : String(v).replace(".",",");
+  const [draft,setDraft] = useState(()=>format(value));
+  const editing = useRef(false);
+  useEffect(()=>{ if (!editing.current) setDraft(format(value)); },[value]);
+  return <input type="text" inputMode="decimal" placeholder="kW" value={draft}
+    onFocus={()=>{editing.current=true;}}
+    onChange={e=>{
+      const raw=e.target.value;
+      setDraft(raw);
+      const parsed=/^\d+(?:[.,]\d*)?$/.test(raw.trim()) ? Number(raw.trim().replace(",",".")) : NaN;
+      onChange(Number.isFinite(parsed)&&parsed>0 ? parsed : undefined);
+    }}
+    onBlur={()=>{editing.current=false;setDraft(format(value));}}
+  />;
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
