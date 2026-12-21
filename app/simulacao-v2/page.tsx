@@ -992,7 +992,7 @@ export default function SimulationV2Page() {
                           <td>
                             <strong>{row.name}</strong>
                             {row.partial && <small className="itemStatus">Estimativa parcial isolada</small>}
-                            {euPotential && <small className={`preferenceStatus ${euApplied ? "applied" : "pending"}`}>{euApplied ? "Mercosul-UE aplicado" : "Preferência Mercosul-UE identificada - ainda não aplicada ao resultado"}</small>}
+                            {euPotential && <small className={`preferenceStatus ${euApplied ? "applied" : "pending"}`}>{euApplied ? (row.calculation ? "Mercosul-UE aplicado" : "II preferencial definido - custo pendente") : "Preferência Mercosul-UE identificada - ainda não aplicada ao resultado"}</small>}
                           </td>
                           <td><span className="ncmPill">{row.ncm}</span></td>
                           <td>{row.federal?.ii?.rate == null ? "A validar" : pct(row.federal.ii.rate)}</td>
