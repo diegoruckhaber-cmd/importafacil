@@ -2,6 +2,7 @@ import { requireSupportedImportTaxDate } from "./import-tax-period.ts";
 import { calculateSCMultiItemFinalCost } from "./sc-multi-item-final-cost-engine.ts";
 import { decideSCItem } from "./sc-decision-engine.ts";
 import { resolveSCBenefit, type SCBenefitResolution } from "./sc-benefit-resolution.ts";
+import type { AutomotiveContributionContext } from "./automotive-contributions-2026.ts";
 import type { AutomotiveIpiContext } from "./automotive-ipi-2026.ts";
 import { resolveFederalTaxes } from "./federal-tax-resolution.ts";
 import { resolveDefenseCommercial } from "./defesa-comercial-resolver.ts";
@@ -28,6 +29,7 @@ export type UnifiedImportItemInput = {
   ipiExCode?: string;
   ipiBaseConfirmed?: boolean;
   automotiveIpi?: AutomotiveIpiContext;
+  automotiveContribution?: AutomotiveContributionContext;
   aeronauticalEligible?: boolean;
   mercosurEuPreferenceRequested?: boolean;
   mercosurEuOriginProofConfirmed?: boolean;
@@ -88,8 +90,8 @@ function normalizeExpense(expense: UnifiedImportExpenseInput): ItemImportExpense
 }
 
 function assertFederalResolved(itemId: string, federal: ReturnType<typeof resolveFederalTaxes>) {
-  if (federal.ii.status === "resolved" && federal.ipi.status === "resolved" && federal.iiRate != null && federal.ipiRate != null) return;
-  const details = [...federal.ii.warnings, ...federal.ipi.warnings].filter(Boolean).join(" ");
+  if (federal.ii.status === "resolved" && federal.ipi.status === "resolved" && federal.iiRate != null && federal.ipiRate != null && federal.automotiveContributions?.status !== "requires_input") return;
+  const details = [...federal.warnings].filter(Boolean).join(" ");
   throw new Error(`${itemId}: tratamento federal requer validação antes do cálculo.${details ? ` ${details}` : ""}`);
 }
 
@@ -194,7 +196,7 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   const benefitsByItem: Record<string, SCBenefitResolution> = {};
   const vehicleQuotaTotal = Math.max(resolveVehicleQuotaTotal(normalizedItems), context?.vehicleQuotaTotal ?? 0);
   const itemResolutions = normalizedItems.map((item, index) => {
-    const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, automotiveIpi: item.automotiveIpi, aeronauticalEligible: item.aeronauticalEligible });
+    const federal = resolveFederalTaxes({ ncm: item.ncm, date: input.date, iiExCode: item.iiExCode, iiQuotaConfirmed: item.iiQuotaConfirmed, ipiExCode: item.ipiExCode, ipiBaseConfirmed: item.ipiBaseConfirmed, automotiveIpi: item.automotiveIpi, automotiveContribution: item.automotiveContribution, destination: item.destination, aeronauticalEligible: item.aeronauticalEligible });
     assertFederalResolved(item.itemId, federal);
     const effectiveFederal = applyMercosurEuFederalPreference(input.date, item, federal, vehicleQuotaTotal);
     const { mercosurEuPreference } = effectiveFederal;
@@ -249,7 +251,7 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   addExpense({ id: "OTHER", description: "Outras despesas", amount: Number(input.otherBrl ?? 0), treatment: "operational_cost", allocation: input.otherAllocation ?? "item_value" });
   for (const expense of input.expenses ?? []) addExpense(expense);
 
-  const engineItems = normalizedItems.map((item, index) => { const federal = itemResolutions[index].federal; return { itemId: item.itemId, customsValue: merchandiseValues[index], quantity: item.quantity, weightKg: item.weightKg, volumeM3: item.volumeM3, iiRate: federal.iiRate!, ipiRate: federal.ipiRate!, pisImportRate: federal.pisImportRate, cofinsImportRate: federal.cofinsImportRate, icmsRate: item.icms, importDate: input.date as `${number}-${number}-${number}`, iiLegalFoundation: federal.ii.legalBasis ?? federal.ii.source ?? "MDIC Tarifas Vigentes" }; });
+  const engineItems = normalizedItems.map((item, index) => { const federal = itemResolutions[index].federal; return { itemId: item.itemId, customsValue: merchandiseValues[index], quantity: item.quantity, weightKg: item.weightKg, volumeM3: item.volumeM3, iiRate: federal.iiRate!, ipiRate: federal.ipiRate!, pisImportRate: federal.pisImportRate, cofinsImportRate: federal.cofinsImportRate, contributionBaseReductionPercent: federal.automotiveContributions?.baseReductionPercent ?? undefined, icmsRate: item.icms, importDate: input.date as `${number}-${number}-${number}`, iiLegalFoundation: federal.ii.legalBasis ?? federal.ii.source ?? "MDIC Tarifas Vigentes" }; });
 
   const calculation = jurisdiction.stateEngine === "SC"
     ? calculateSCMultiItemFinalCost({ items: engineItems, expenses, benefitsByItem })
@@ -316,4 +318,5 @@ export function calculateUnifiedImportSimulation(input: UnifiedImportSimulationI
   if (items.length === 1) return { ...response, federal: items[0].federal, state: items[0].state, sc: { ...items[0].sc, icmsNormalRate: items[0].calculation.icmsNormalRate, icmsImportEffectiveRate: items[0].calculation.icmsImportEffectiveRate, normalImportICMS: items[0].calculation.normalImportICMS, effectiveImportICMS: items[0].calculation.benefitImportICMS, importICMSSavings: items[0].calculation.importICMSSavings, importCharges: response.operation.importCharges } };
   return response;
 }
+
 
