@@ -89,8 +89,6 @@ export async function POST(req: Request) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || typeof data?.url !== "string") {
       const stripeError = data?.error || {};
-      const safePart = (value: unknown) =>
-        String(value || "unknown").replace(/[^a-zA-Z0-9_.:-]/g, "_").slice(0, 24);
       const message = String(stripeError.message || "").toLowerCase();
       const messageClass =
         /permission|required permission|restricted key/.test(message) ? "permission" :
@@ -98,12 +96,10 @@ export async function POST(req: Request) {
         /customer/.test(message) ? "customer" :
         /success_url|cancel_url/.test(message) ? "url" :
         "unknown";
-      const diagnosticCode = [
-        "stripe",
-        String(response.status),
-        safePart(stripeError.type),
-        safePart(stripeError.code || stripeError.param || messageClass),
-      ].join("_");
+      // Do not include provider-supplied error text/parameters/IDs in logs.
+      const allowedTypes = new Set(["api_error", "card_error", "invalid_request_error", "authentication_error", "idempotency_error", "rate_limit_error"]);
+      const typeClass = allowedTypes.has(stripeError.type) ? stripeError.type : "unknown";
+      const diagnosticCode = ["stripe", String(response.status), typeClass, messageClass].join("_");
       emit("failed", diagnosticCode);
       return NextResponse.json({
         error: "Não foi possível iniciar o checkout agora.",
