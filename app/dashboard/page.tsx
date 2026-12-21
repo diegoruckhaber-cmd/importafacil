@@ -17,6 +17,7 @@ import {
   type SavedSimulationRecord,
 } from "../../lib/simulation-record";
 import { supabase } from "../../lib/supabase";
+import { withSupportReference } from "../../lib/support-reference";
 import MobileBottomNav from "../components/MobileBottomNav";
 
 const br = (n: number) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -48,6 +49,7 @@ export default function Dashboard() {
   const [reloadKey, setReloadKey] = useState(0);
   const [officialCount, setOfficialCount] = useState<number | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [notice, setNotice] = useState("");
@@ -66,6 +68,7 @@ export default function Dashboard() {
     setOfficialCount(null);
     setItems([]);
     setHasMore(false);
+    setNextOffset(0);
     async function loadHistory() {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) throw new Error("Não foi possível validar sua sessão. Tente novamente.");
@@ -78,28 +81,24 @@ export default function Dashboard() {
       setEmail(user.email || "");
       setAccountId(user.id);
 
-      const [subscriptionResponse, simulationsResponse, quotaResponse] = await Promise.all([
+      const [subscriptionResponse, simulationsResponse] = await Promise.all([
         fetch("/api/subscription", {
           headers: { Authorization: "Bearer " + session.access_token },
           cache: "no-store",
           signal: controller.signal,
         }),
-        supabase
-          .from("simulations")
-          .select("id,name,input,result,created_at,server_execution")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(100)
-          .abortSignal(controller.signal),
-        supabase.from("simulations")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .not("server_execution", "is", null)
-          .abortSignal(controller.signal),
+        fetch("/api/simulations?offset=0&limit=100", {
+          headers: { Authorization: "Bearer " + session.access_token },
+          cache: "no-store",
+          signal: controller.signal,
+        }),
       ]);
       if (!active || controller.signal.aborted) return;
-      if (simulationsResponse.error) throw new Error("Não foi possível consultar o histórico. Tente novamente.");
+      if (!simulationsResponse.ok) throw new Error(withSupportReference("Não foi possível consultar o histórico. Tente novamente.", simulationsResponse.headers));
+      const history = await simulationsResponse.json();
+      if (!Array.isArray(history.simulations) || typeof history.hasMore !== "boolean" || !Number.isSafeInteger(history.nextOffset) || history.nextOffset < 0) {
+        throw new Error(withSupportReference("Resposta de histórico inválida. Tente novamente.", simulationsResponse.headers));
+      }
 
       let resolvedPlan = "FREE";
       let resolvedStatus = "none";
@@ -119,10 +118,11 @@ export default function Dashboard() {
       setPlan(resolvedPlan);
       setSubscriptionStatus(resolvedStatus);
 
-      const records = (simulationsResponse.data || []) as SavedSimulationRecord[];
+      const records = history.simulations as SavedSimulationRecord[];
       setItems(records);
-      setHasMore(records.length === 100);
-      setOfficialCount(dashboardOfficialCount(records, quotaResponse.error ? null : quotaResponse.count, records.length < 100));
+      setHasMore(history.hasMore);
+      setNextOffset(history.nextOffset);
+      setOfficialCount(dashboardOfficialCount(records, typeof history.officialCount === "number" ? history.officialCount : null, !history.hasMore));
       const params = new URLSearchParams(window.location.search);
       if (params.get("checkout") === "success") {
         const confirmed = resolvedPlan === "PRO" && ["active", "trialing"].includes(resolvedStatus);
@@ -148,13 +148,20 @@ export default function Dashboard() {
   async function loadMore() {
     setLoadingMore(true);
     try {
-      const { data, error } = await supabase.from("simulations").select("id,name,input,result,created_at,server_execution")
-        .eq("user_id", accountId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(items.length, items.length + 99)
-        .abortSignal(AbortSignal.timeout(12000));
-      if (error) throw error;
-      setItems(current => [...current, ...(data || [])].filter((x, i, all) => all.findIndex(y => y.id === x.id) === i));
-      setHasMore((data || []).length === 100);
-    } catch { setNotice("Não foi possível carregar mais simulações. Tente novamente."); }
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error || !session?.access_token || session.user.id !== accountId) throw new Error("Sua sessão expirou. Atualize a página.");
+      const response = await fetch(`/api/simulations?offset=${nextOffset}&limit=100`, {
+        headers: { Authorization: "Bearer " + session.access_token },
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) throw new Error(withSupportReference("Não foi possível carregar mais simulações. Tente novamente.", response.headers));
+      const data = await response.json();
+      if (!Array.isArray(data.simulations) || typeof data.hasMore !== "boolean" || !Number.isSafeInteger(data.nextOffset) || data.nextOffset <= nextOffset) throw new Error(withSupportReference("Resposta de histórico inválida. Tente novamente.", response.headers));
+      setItems(current => [...current, ...data.simulations as SavedSimulationRecord[]].filter((x, i, all) => all.findIndex(y => y.id === x.id) === i));
+      setHasMore(data.hasMore);
+      setNextOffset(data.nextOffset);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Não foi possível carregar mais simulações. Tente novamente."); }
     finally { setLoadingMore(false); }
   }
 
