@@ -547,7 +547,7 @@ export default function SimulationV2Page() {
 
         <div className="fields four">
           <Field label="Nome do pré-estudo"><input value={name} onChange={(e) => { setName(e.target.value); invalidate(); }} /></Field>
-          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" }))); invalidate(); }} /></Field>
+          <Field label="Data"><input type="date" value={date} onChange={(e) => { setDate(e.target.value); setItems(rows => rows.map(row => ({ ...row, mercosurEuVehicleQuotaAuthorized: "" as const }))); invalidate(); }} /></Field>
           <Field label="UF de destino" hint={HELP.destinationUf}>
             <select
               aria-label="UF de destino"
