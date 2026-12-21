@@ -1,5 +1,6 @@
 import { isMercosurEuVehicleQuotaNcm } from "./mercosur-eu-import-preference.ts";
 import { assessImportTaxDate, importTaxDateMessage } from "./import-tax-period.ts";
+import { assessImportDeclaration, importDeclarationMessage } from "./import-declaration-period.ts";
 import { resolveFederalTaxes, type FederalTaxResolution } from "./federal-tax-resolution.ts";
 import { analyzeImportTaxCredits2026, type CompanyTaxRegime, type GoodsApplication } from "./tax-profile.ts";
 import {
@@ -293,6 +294,11 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     return responseWithoutCalculation(input, [], [issue], "blocked");
   }
 
+  const declarationStatus = assessImportDeclaration(input.date,input.declarationType);
+  if(declarationStatus !== "supported") {
+    return responseWithoutCalculation(input, [], [{code:declarationStatus,level:"blocking",scope:"operation",message:importDeclarationMessage(declarationStatus)}], "blocked");
+  }
+
   const preflight = preflightFederal(input);
   const preflightIssues = preflight.flatMap((entry) => entry.issues);
   const unresolved = preflight.filter((entry) => entry.status === "requires_input" || entry.status === "unsupported");
@@ -538,7 +544,7 @@ export function runImportSimulationV2(input: SimulationV2Input) {
     },
     calculation: core.calculation,
     issues: normalizedIssues,
-    attentionPoints: [...new Set(userFacingIssues(normalizedIssues).map((issue) => issue.message))],
+    attentionPoints: [...new Set([...userFacingIssues(normalizedIssues).map((issue) => issue.message),...core.warnings.filter(w=>w.startsWith("Taxa Siscomex DUIMP estimada")||w.startsWith("Taxa Siscomex anterior ao corte"))])],
   };
 }
 
