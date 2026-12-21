@@ -10,6 +10,7 @@ import { BRAZILIAN_UFS } from "../../lib/state-jurisdiction-registry";
 import { SIMULATOR_FIELD_GUIDANCE as HELP } from "../../lib/simulator-field-guidance";
 import MobileBottomNav from "../components/MobileBottomNav";
 import Reform2027ImportPreview from "../components/Reform2027ImportPreview";
+import ReformTransitionPanel from "../components/ReformTransitionPanel";
 import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
 import ItemPreflightAlerts from "../components/ItemPreflightAlerts";
@@ -131,6 +132,7 @@ export default function SimulationV2Page() {
   const pendingSave = useRef<{ fingerprint: string; requestId: string } | null>(null);
   const [name, setName] = useState("Pré-estudo de importação");
   const [date, setDate] = useState(today);
+  const [transitionMode, setTransitionMode] = useState(false);
   const [destinationUf, setDestinationUf] = useState("SC");
   const [exchange, setExchange] = useState(5.5);
   const [freight, setFreight] = useState(1200);
@@ -495,15 +497,15 @@ export default function SimulationV2Page() {
           <div className="simulatorHeroCopy">
             <div className="eyebrow dark">NOVA SIMULAÇÃO</div>
             <h1 id="simulator-title">Nova simulação de importação</h1>
-            <p>{futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
-            {!futureTaxYear && <div className="simulatorProgress" aria-label="Etapas da simulação">
+            <p>{transitionMode ? "Analise separadamente a importação, o faturamento e os créditos da virada do exercício." : futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
+            {!futureTaxYear && !transitionMode && <div className="simulatorProgress" aria-label="Etapas da simulação">
               <div className="simulatorProgressStep active"><span>1</span><b>Operação</b></div>
               <div className="simulatorProgressStep"><span>2</span><b>Mercadoria</b></div>
               <div className="simulatorProgressStep"><span>3</span><b>Custos</b></div>
               <div className="simulatorProgressStep"><span>4</span><b>Revisão</b></div>
             </div>}
           </div>
-          {!futureTaxYear && <div className="simulatorHeroCard">
+          {!futureTaxYear && !transitionMode && <div className="simulatorHeroCard">
             <div className="simulatorHeroCardTitle">
               <span className="simulatorHeroIcon" aria-hidden="true">▦</span>
               <div><small>RESUMO ESTIMADO</small><b>{name || "Nova simulação"}</b></div>
@@ -521,7 +523,12 @@ export default function SimulationV2Page() {
         <b>Cópia editável carregada</b><p style={{ marginBottom: 8 }}>As premissas e a data originais foram copiadas. Revise os dados e tratamentos fiscais, recalcule e salve como um novo estudo. O registro original permanece intacto.</p><a href={`/simulacao/${copiedFrom}`} style={{ color: "#2b65f7", fontWeight: 700 }}>Ver estudo original</a>
       </div>}
 
-      {futureTaxYear ? <>
+      <div style={{background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:16,marginBottom:18}}>
+        <strong>Virada de exercício 2026–2027</strong>
+        <p style={{fontSize:13,margin:"6px 0 12px"}}>Para registro e liberação em exercícios diferentes, venda em 2027 ou créditos de transição, use a análise separada; não utilize o cálculo oficial anterior para uma operação que atravessa o exercício.</p>
+        <button type="button" className="secondaryBtn" aria-expanded={transitionMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setTransitionMode(current=>!current)}}>{transitionMode?"Voltar à simulação":"Analisar transição 2026–2027"}</button>
+      </div>
+      {transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
         <section className="card" style={{marginBottom:18}}>
           <h2>Data da operação</h2>
           <div className="fields" style={{maxWidth:360}}>
