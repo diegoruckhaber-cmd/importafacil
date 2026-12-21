@@ -284,9 +284,12 @@ try{
  await click("Calcular importação");
  const calculatedVehicle=await (await vehicleResponse).json();
  assert.equal(calculatedVehicle.items[0].federal.ipiRate,17.78);
+ assert.equal(calculatedVehicle.items[0].federal.pisImportRate,2.62);
+ assert.equal(calculatedVehicle.items[0].federal.cofinsImportRate,12.57);
  assert.ok(calculatedVehicle.summary,JSON.stringify(calculatedVehicle.issues));
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
- assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+5),"automotive mobile form overflows");
+ const mobileWidth=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,overflow:Array.from(document.querySelectorAll("body *")).filter(el=>!el.closest(".resultTableWrap") && el.getBoundingClientRect().right>innerWidth+5).slice(0,12).map(el=>({tag:el.tagName,cls:el.className,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width}))}));
+ assert.ok(mobileWidth.document<=mobileWidth.viewport+5,"automotive mobile form overflows: "+JSON.stringify(mobileWidth));
  await auto.getByPlaceholder("kW").fill("130");
  assert.equal(await selectAuto("Enquadramento documental confirmado?").inputValue(),"","technical changes invalidate confirmation");
  console.log("BROWSER PASS automotive IPI form, documented criteria, actual server calculation and reconfirmation");
