@@ -15,6 +15,7 @@ import FederalIpiTreatmentSelector from "../components/FederalIpiTreatmentSelect
 import { downloadSimulationReportPdf } from "../../lib/simulation-report-pdf";
 import { restoreSimulationDraft, isSimulationRecordId, type Item, type TTD, type Destination, type CompanyRegime, type TriState } from "../../lib/simulation-v2-draft";
 import type { SavedSimulationRecord } from "../../lib/simulation-record";
+import { withSupportReference } from "../../lib/support-reference";
 
 type Status = "calculated" | "alert" | "requires_input" | "blocked" | "unsupported";
 
@@ -348,9 +349,9 @@ export default function SimulationV2Page() {
         body: JSON.stringify(payload()),
         signal: controller.signal,
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (calculationController.current !== controller) return;
-      if (!response.ok) throw new Error(data.error || "Não foi possível calcular.");
+      if (!response.ok || !data) throw new Error(withSupportReference(data?.error || "Não foi possível calcular.", response.headers));
       setResult(data);
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch (error) {
@@ -422,8 +423,8 @@ export default function SimulationV2Page() {
       ]);
       if (timeoutId != null) { window.clearTimeout(timeoutId); timeoutId = null; }
 
-      if (!response.ok) throw new Error(data.error || "Não foi possível salvar.");
-      if (!data.id) throw new Error("A simulação foi processada, mas o histórico não retornou um identificador válido.");
+      if (!response.ok) throw new Error(withSupportReference(data.error || "Não foi possível salvar.", response.headers));
+      if (!data.id) throw new Error(withSupportReference("A simulação foi processada, mas o histórico não retornou um identificador válido.", response.headers));
 
       try { sessionStorage.removeItem(storageKey); } catch { /* no-op */ }
       setSaveMessage("Simulação salva com sucesso. Abrindo o histórico...");
