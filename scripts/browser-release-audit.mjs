@@ -167,8 +167,8 @@ try{
  await click("Calcular importação");
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
  assert.equal(latestCalculation.summary.landedCostBrl,original.result.summary.landedCostBrl);
- await field("Quantidade","input").fill(String(original.input.items[0].quantity*2));
- await field("Quantidade","input").blur();
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().fill(String(original.input.items[0].quantity*2));
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().blur();
  assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
  await click("Calcular importação");
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
@@ -179,6 +179,7 @@ try{
  assert.notEqual(attempts[2],attempts[0]);
  assert.deepEqual(saved[0],original);
  assert.equal(saved[1].input.items[0].quantity,original.input.items[0].quantity*2);
+ assert.equal(saved[1].input.additions,3);assert.equal(saved[1].input.additionsMode,"manual");
  const copied=structuredClone(saved[1]);
  await page.goto(base+"/simulacao-v2?from=5d51a5fb-58f4-4d0d-b1dd-670f4c309a1c");
  await visible(page.getByRole("heading",{name:"Não foi possível duplicar a simulação."}));
@@ -268,8 +269,8 @@ try{
  await field("Regime tributário da empresa","select").selectOption("lucro-presumido");
  await page.getByPlaceholder("Digite ao menos 2 números").fill("87032310");
  await page.getByPlaceholder("Ex.: China").fill("Alemanha");
- await field("Quantidade","input").fill("2");
- await field("Quantidade","input").blur();
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().fill("2");
+ await page.locator("label").filter({hasText:"Quantidade",has:page.locator(".numericControl")}).locator("input").first().blur();
  await field("Peso líquido kg","input").fill("3000");
  await field("Peso líquido kg","input").blur();
  const auto=page.locator('[data-treatment-field="ITEM-001-ipi"]');
