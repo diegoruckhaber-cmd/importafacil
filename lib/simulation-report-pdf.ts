@@ -399,14 +399,18 @@ export async function buildSimulationReportPdf(sim: Pick<SavedSimulationRecord, 
     items.forEach((row,index)=>{
       const cost=rowCosts[index],source=cost.source;
       const heading=String(index+1).padStart(2,"0")+" - "+String(row.name||source.name||row.itemId||"-");
-      ensure(58);
+      ensure(row.federal?.automotiveContributions ? 72 : 58);
       text(heading,margin,8,TEXT,bold,contentWidth,10);
       text("NCM: "+String(row.ncm||source.ncm||"-")+" | Origem: "+String(row.origin||source.origin||"-")+" | Aplicação: "+labelApplication(row.creditAnalysis?.application||source.destination),margin,7,MUTED,regular,contentWidth,9);
       const ii=pct(row.federal?.ii?.rate),ipi=pct(row.federal?.ipi?.rate);
       const icms=pct(taxLinePct(row.calculation?.taxLines?.icms) ?? row.calculation?.icmsNormalRate ?? row.state?.icmsGeneralRate);
       text("II: "+ii+" | IPI: "+ipi+" | ICMS: "+icms+" | PIS-Importação: "+pct(taxLinePct(row.calculation?.taxLines?.pisImport))+" | Cofins-Importação: "+pct(taxLinePct(row.calculation?.taxLines?.cofinsImport)),margin,7,TEXT,regular,contentWidth,9);
+      if (row.federal?.automotiveContributions) {
+        const c=row.federal.automotiveContributions;
+        text("Base PIS/Cofins: "+money(row.calculation?.taxLines?.pisImport?.base)+" | Redução: "+pct(c.baseReductionPercent)+" | Adicional Cofins: "+pct(c.additionalRate)+" (sem crédito)",margin,7,TEXT,regular,contentWidth,9);
+      }
       text("Defesa comercial: "+defenseRateLabel(row)+(row.federal?.mercosurEuPreference?.appliedPreference?" | Mercosul-UE aplicado":""),margin,7,TEXT,regular,contentWidth,9);
-      text("Créditos: "+money(row.creditAnalysis?.totalRecoverableCredits)+" | Preço-alvo/un.: "+money(row.commercial?.targetSalePricePerUnitBrl),margin,7,TEXT,regular,contentWidth,9);
+      text("Créditos: "+(row.creditAnalysis?.totalRecoverableCredits==null?"A validar":money(row.creditAnalysis.totalRecoverableCredits))+" | Preço-alvo/un.: "+money(row.commercial?.targetSalePricePerUnitBrl),margin,7,TEXT,regular,contentWidth,9);
       y-=5;
     });
     y-=3;
@@ -476,3 +480,4 @@ export async function downloadSimulationReportPdf(sim: Pick<SavedSimulationRecor
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
