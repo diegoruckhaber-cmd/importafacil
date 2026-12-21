@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { type SimulationV2Input } from "../../../lib/simulation-v2.ts";
 import { executeOfficialSimulationV2 } from "../../../lib/server-simulation-v2.ts";
 import { buildSimulationV2Telemetry, emitSimulationV2Telemetry } from "../../../lib/simulation-v2-observability.ts";
