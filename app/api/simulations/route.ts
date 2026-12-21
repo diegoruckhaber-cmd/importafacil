@@ -1,5 +1,5 @@
 import { assessImportTaxDate, importTaxDateMessage, currentBrazilCalendarDate } from "../../../lib/import-tax-period.ts";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { createClient } from "@supabase/supabase-js";
 import { executeOfficialSimulationV2 } from "../../../lib/server-simulation-v2.ts";
 import { persistOfficialSimulation, SimulationPersistenceError } from "../../../lib/server-simulation-persistence.ts";
