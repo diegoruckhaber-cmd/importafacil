@@ -64,3 +64,25 @@ export function calculateOperationComparison(source:ComparisonSource,input:Opera
  const delta=(a:number,b:number)=>(Math.round(b*100)-Math.round(a*100))/100;
  return {status:"preview" as const,official:false as const,source,import2027:imp,cost2027:{grossBrl:gross/100,netBrl:(gross-credit)/100,creditsBrl:credit/100,ipiBrl:ipi/100,icmsBrl:icms/100,outsideBrl:outside/100},sale2026:sale26,sale2027:sale27,delta:{grossBrl:delta(source.grossBrl,gross/100),netBrl:delta(source.netBrl,(gross-credit)/100),priceBrl:delta(sale26.commercialTotalBrl,sale27.commercialTotalBrl),pricePercent:delta(sale26.commercialTotalBrl,sale27.commercialTotalBrl)/sale26.commercialTotalBrl*100}};
 }
+
+// Shared display rows: the standalone report and the on-screen comparison use
+// exactly the same monetary values. Unit figures are computed on the same lot.
+export type OperationComparisonPreview=Extract<ReturnType<typeof calculateOperationComparison>,{status:"preview"}>;
+export function operationComparisonRows(r:OperationComparisonPreview){
+ const s=r.source;
+ return [
+  ["Desembolso bruto da importação",s.grossBrl,r.cost2027.grossBrl],
+  ["Créditos recuperáveis da importação",s.creditBrl,r.cost2027.creditsBrl],
+  ["Custo econômico líquido",s.netBrl,r.cost2027.netBrl],
+  ["Custo líquido por unidade",s.netBrl/s.quantity,r.cost2027.netBrl/s.quantity],
+  ["Base comercial sem tributos da venda",r.sale2026.baseBrl,r.sale2027.baseBrl],
+  ["ICMS da venda",r.sale2026.icmsBrl,r.sale2027.icmsOutputBrl],
+  ["IPI da venda",r.sale2026.ipiBrl,r.sale2027.ipiOutputBrl],
+  ["PIS da venda",r.sale2026.pisBrl,0],
+  ["Cofins da venda",r.sale2026.cofinsBrl,0],
+  ["CBS da venda",0,r.sale2027.cbsBrl],
+  ["IBS da venda",0,r.sale2027.ibsBrl],
+  ["Total estimado da venda",r.sale2026.commercialTotalBrl,r.sale2027.commercialTotalBrl],
+  ["Preço estimado por unidade",r.sale2026.commercialTotalBrl/s.quantity,r.sale2027.commercialTotalBrl/s.quantity],
+ ] as const;
+}

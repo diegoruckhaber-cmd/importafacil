@@ -1,0 +1,7 @@
+# Etapa 117 — PDF comparativo 2026 x 2027
+- A ação "Baixar PDF comparativo 2026 × 2027" aparece exclusivamente após cálculo válido da prévia integrada da etapa 116. Alteração nas premissas remove resultado e ação até novo cálculo. Há bloqueio de cliques concorrentes e estado de geração/erro.
+- O PDF recalcula pelo mesmo motor e deriva as linhas comuns à tela. Não persiste dados, não substitui o PDF oficial, não altera o histórico, a assinatura ou a apuração oficial de V2.
+- Três páginas A4: resumo do lote e deltas, nacionalização e créditos (2026 subtotais conhecidos, 2027 composição do art. 69 e tributos/despesas), formação de venda (margem, datas, bases, alíquotas, valores, escopo, referência fiscal e limites). Azul e Helvetica como no relatório existente.
+- O relatório destaca a natureza não homologada de 2027 e o caráter hipotético de dois cenários independentes; não é NF-e, saldo fiscal, resultado oficial, ou operação de transição.
+- Subtotais e premissas de 2026 são os disponíveis na fonte da etapa 116; demais componentes não estão detalhados e não são inventados. Tributos de 2027 validados pelo usuário; não há determinação automática de alíquotas estaduais. Texto livre longo pode ser abreviado para caber e caracteres fora de WinAnsi são substituídos.
+- Teste unitário verifica valores, PDF A4 de 3 páginas, metadados, entradas inválidas, referência longa e imutabilidade da fonte. Auditoria de navegador verifica download e invalidação, e mantém teste do PDF oficial.

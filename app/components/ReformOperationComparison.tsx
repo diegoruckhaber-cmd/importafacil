@@ -1,8 +1,8 @@
 "use client";
-import {useState,type ReactNode} from "react";
+import {useRef,useState,type ReactNode} from "react";
 import {REFORM_2027_BASE_FIELDS,REFORM_2027_SOURCES} from "../../lib/reform-2027-import-preview";
 import {SALE_UFS,SALE_2027_SOURCES} from "../../lib/reform-2027-sale-preview";
-import {calculateOperationComparison,emptyOperationComparison,type ComparisonSource,type OperationComparisonInput} from "../../lib/reform-operation-comparison";
+import {calculateOperationComparison,emptyOperationComparison,operationComparisonRows,type ComparisonSource,type OperationComparisonInput} from "../../lib/reform-operation-comparison";
 const grid={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",gap:12};
 const blue={background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:16,color:"#0b1530"};
 const money=(n:number)=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -12,37 +12,35 @@ function Confirm({label,checked,onChange,children}:{label:string;checked:boolean
 export default function ReformOperationComparison({source,onClose}:{source:ComparisonSource;onClose:()=>void}){
  const [input,setInput]=useState(()=>emptyOperationComparison(source));
  const [submitted,setSubmitted]=useState(false);
+ const [pdfGenerating,setPdfGenerating]=useState(false);
+ const [pdfError,setPdfError]=useState("");
+ const pdfInFlight=useRef(false);
+ const downloadPdf=async()=>{
+  if(pdfInFlight.current||!submitted||calculateOperationComparison(source,input).status!=="preview")return;
+  pdfInFlight.current=true;setPdfGenerating(true);setPdfError("");
+  try{const {downloadOperationComparisonPdf}=await import("../../lib/reform-operation-comparison-pdf");await downloadOperationComparisonPdf(source,input);}
+  catch{setPdfError("Não foi possível gerar o PDF comparativo. Tente novamente.");}
+  finally{pdfInFlight.current=false;setPdfGenerating(false);}
+ };
+
  const edit=<K extends keyof OperationComparisonInput,>(k:K,v:OperationComparisonInput[K])=>{
-  setInput(old=>({...old,[k]:v,...(["release2026","modality"].includes(k)?{confirmed:false}:{}),...(["import2027","ipi","icms","outsideExpenses","credits"].includes(k)?{costConfirmed:false}:{}),...(k==="targetMargin"||k==="release2026"||k==="modality"||k==="import2027"||k==="ipi"||k==="icms"||k==="outsideExpenses"||k==="credits"||k==="confirmed"||k==="costConfirmed"?{sale2026:{...old.sale2026,confirmed:false}}:{}),...(k!=="outputConfirmed"?{outputConfirmed:false}:{})}));setSubmitted(false);
+  setInput(old=>({...old,[k]:v,...(["release2026","modality"].includes(k)?{confirmed:false}:{}),...(["import2027","ipi","icms","outsideExpenses","credits"].includes(k)?{costConfirmed:false}:{}),...(k==="targetMargin"||k==="release2026"||k==="modality"||k==="import2027"||k==="ipi"||k==="icms"||k==="outsideExpenses"||k==="credits"||k==="confirmed"||k==="costConfirmed"?{sale2026:{...old.sale2026,confirmed:false}}:{}),...(k!=="outputConfirmed"?{outputConfirmed:false}:{})}));setSubmitted(false);setPdfError("");
  };
  const editImport=<K extends keyof OperationComparisonInput["import2027"],>(k:K,v:OperationComparisonInput["import2027"][K])=>edit("import2027",{...input.import2027,[k]:v,...(k==="registrationDate"||k==="releaseDate"?{classificationConfirmed:false}:{})});
  const edit26=<K extends keyof OperationComparisonInput["sale2026"],>(k:K,v:OperationComparisonInput["sale2026"][K])=>edit("sale2026",{...input.sale2026,[k]:v,...(k!=="confirmed"?{confirmed:false}:{})});
  const edit27=<K extends keyof OperationComparisonInput["rateOutput"],>(k:K,v:OperationComparisonInput["rateOutput"][K])=>edit("rateOutput",{...input.rateOutput,[k]:v,...(k!=="ordinaryB2BConfirmed"?{ordinaryB2BConfirmed:false}:{})});
  const r=submitted?calculateOperationComparison(source,input):null;
- const rows=r?.status==="preview"?[
-  ["Desembolso bruto da importação",source.grossBrl,r.cost2027.grossBrl],
-  ["Créditos recuperáveis da importação",source.creditBrl,r.cost2027.creditsBrl],
-  ["Custo econômico líquido",source.netBrl,r.cost2027.netBrl],
-  ["Custo líquido por unidade",source.netBrl/source.quantity,r.cost2027.netBrl/source.quantity],
-  ["Base comercial sem tributos da venda",r.sale2026.baseBrl,r.sale2027.baseBrl],
-  ["ICMS da venda",r.sale2026.icmsBrl,r.sale2027.icmsOutputBrl],
-  ["IPI da venda",r.sale2026.ipiBrl,r.sale2027.ipiOutputBrl],
-  ["PIS da venda",r.sale2026.pisBrl,0],
-  ["Cofins da venda",r.sale2026.cofinsBrl,0],
-  ["CBS da venda",0,r.sale2027.cbsBrl],
-  ["IBS da venda",0,r.sale2027.ibsBrl],
-  ["Total estimado da venda",r.sale2026.commercialTotalBrl,r.sale2027.commercialTotalBrl],
-  ["Preço estimado por unidade",r.sale2026.commercialTotalBrl/source.quantity,r.sale2027.commercialTotalBrl/source.quantity],
- ] as const:[];
+ const rows=r?.status==="preview"?operationComparisonRows(r):[];
  return <section className="card" aria-labelledby="operation-comparison-heading" style={{marginBottom:18}}>
-  <button type="button" className="secondaryBtn" onClick={onClose}>Voltar ao resultado de 2026</button>
+  <button type="button" className="secondaryBtn" disabled={pdfGenerating} onClick={onClose}>Voltar ao resultado de 2026</button>
   <h2 id="operation-comparison-heading" style={{marginTop:18}}>Comparativo integrado de importação e venda · 2026 × 2027</h2>
   <p>Dois cenários hipotéticos independentes, com o mesmo lote e margem comercial. O custo de 2026 vem do resultado recém-calculado; os valores de 2027 são estimativas informadas e validadas por você. Não é cálculo oficial, comparação histórica ou operação de virada de exercício.</p>
   <div style={blue}>
    <strong>{source.name} · NCM {source.ncm}</strong><p style={{fontSize:13}}>Quantidade: {source.quantity.toLocaleString("pt-BR")} · Origem: {source.origin} · UF da importação: {source.uf} · Regime: {source.regime} · Registro: {source.registrationDate}</p>
    <div style={grid}>{[["Desembolso 2026",source.grossBrl],["Créditos 2026",source.creditBrl],["Custo líquido 2026",source.netBrl]].map(([l,n])=><div key={l}><small>{l}</small><h3>{money(Number(n))}</h3></div>)}</div>
   </div>
-  <form noValidate onSubmit={e=>{e.preventDefault();setSubmitted(true)}}>
+  <form noValidate onSubmit={e=>{e.preventDefault();setSubmitted(true);setPdfError("")}}>
+   <fieldset disabled={pdfGenerating} style={{border:0,padding:0,margin:0,minWidth:0}}>
    <h3 style={{marginTop:22}}>1. Operações comparáveis</h3>
    <div className="fields" style={grid}>
     <Field label="Liberação da importação 2026" date value={input.release2026} onChange={v=>edit("release2026",v)}/>
@@ -80,6 +78,7 @@ export default function ReformOperationComparison({source,onClose}:{source:Compa
    <Confirm label="Confirmar operação B2B e alíquotas 2027" checked={input.rateOutput.ordinaryB2BConfirmed} onChange={v=>edit27("ordinaryB2BConfirmed",v)}>Confirmei as alíquotas, UFs e bases da venda B2B, IPI excluído da base do ICMS, e tratamento de CBS/IBS no ICMS conforme orientação fiscal aplicável. Nenhuma alíquota de IPI ou interpretação estadual foi presumida.</Confirm>
    <Confirm label="Confirmar bases da venda 2027" checked={input.outputConfirmed} onChange={v=>edit("outputConfirmed",v)}>Confirmei a composição da base do art. 12, incluindo os valores tributáveis aplicáveis, exclusão de ICMS/IPI/CBS/IBS e inexistência de dupla contagem ou valores segregados não informados.</Confirm>
    <button type="submit" className="primary" style={{marginTop:16}}>Calcular comparativo integrado</button>
+   </fieldset>
   </form>
   {r&&r.status!=="preview"&&<div role="alert" style={{...blue,marginTop:16}}><strong>Comparativo não calculado</strong><ul>{r.issues.map(i=><li key={i}>{i}</li>)}</ul></div>}
   {r?.status==="preview"&&<div data-operation-comparison-result style={{...blue,marginTop:20}} aria-live="polite">
@@ -88,7 +87,9 @@ export default function ReformOperationComparison({source,onClose}:{source:Compa
     <p data-operation-comparison-price-delta={r.delta.priceBrl}>Variação do preço total 2027 vs. 2026: <strong>{pct(r.delta.pricePercent)}</strong></p>
     <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:560}}><thead><tr style={{background:"#173d98",color:"white"}}>{["Valores do lote","2026","2027","Diferença"].map((v,i)=><th key={v} style={{padding:10,textAlign:i===0?"left":"right"}}>{v}</th>)}</tr></thead><tbody>{rows.map(([label,a,b],i)=><tr key={label} style={{borderBottom:"1px solid #c8d7ff",background:i%2?"#f8faff":"#fff"}}><th style={{padding:9,textAlign:"left"}}>{label}</th>{[a,b,b-a].map((n,j)=><td key={j} style={{padding:9,textAlign:"right",whiteSpace:"nowrap"}}>{money(n)}</td>)}</tr>)}</tbody></table></div>
     <p>Importação 2027 · Base CBS/IBS: {money(r.import2027.baseBrl)}; CBS {money(r.import2027.cbsBrl)}; IBS {money(r.import2027.ibsBrl)}. IPI e ICMS informados: {money(r.cost2027.ipiBrl)} e {money(r.cost2027.icmsBrl)}. Despesas fora da base: {money(r.cost2027.outsideBrl)}.</p>
-    <p style={{fontSize:13}}>Estimativa comercial não oficial, antes dos créditos da saída, IRPJ/CSLL e demais despesas não informadas. Créditos representam recuperabilidade estimada, não saldo disponível. Sem salvamento, PDF oficial ou emissão fiscal. Os zeros de PIS/Cofins em 2027 e CBS/IBS em 2026 são específicos ao escopo confirmado.</p>
+    <p style={{fontSize:13}}>Estimativa comercial não oficial, antes dos créditos da saída, IRPJ/CSLL e demais despesas não informadas. Créditos representam recuperabilidade estimada, não saldo disponível. Sem salvamento no histórico oficial ou emissão fiscal. O PDF comparativo é uma prévia separada. Os zeros de PIS/Cofins em 2027 e CBS/IBS em 2026 são específicos ao escopo confirmado.</p>
+    <button type="button" className="primary" disabled={pdfGenerating} aria-busy={pdfGenerating} onClick={downloadPdf} style={{marginTop:8}}>{pdfGenerating?"Gerando PDF comparativo...":"Baixar PDF comparativo 2026 × 2027"}</button>
+    {pdfError&&<p role="alert">{pdfError}</p>}
   </div>}
   <p style={{fontSize:12,marginTop:16}}>Referências: <a href={REFORM_2027_SOURCES.law} target="_blank" rel="noreferrer">LC 214/2025</a> · <a href={SALE_2027_SOURCES.icms} target="_blank" rel="noreferrer">LC 87/1996</a> · <a href={REFORM_2027_SOURCES.senate} target="_blank" rel="noreferrer">Regras de transição</a>.</p>
  </section>;

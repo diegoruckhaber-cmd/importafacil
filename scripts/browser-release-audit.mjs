@@ -144,6 +144,7 @@ try{
  assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
  await click("Calcular comparativo integrado");
  await visible(page.getByText("Comparativo não calculado",{exact:true}));
+ assert.equal(await page.getByRole("button",{name:"Baixar PDF comparativo 2026 × 2027",exact:true}).count(),0);
  const comparisonFill=async(label,value)=>page.getByLabel(label,{exact:true}).fill(value);
  const comparisonCheck=async(label)=>page.getByLabel(label,{exact:true}).check();
  await comparisonFill("Liberação da importação 2026","2026-09-24");
@@ -171,8 +172,23 @@ try{
  await click("Calcular comparativo integrado");
  await visible(page.locator("[data-operation-comparison-result]"));
  assert.ok(Number.isFinite(Number(await page.locator("[data-operation-comparison-price-delta]").getAttribute("data-operation-comparison-price-delta"))));
+ // Stage 117: separate PDF only after validated preview, with its own metadata and page count.
+ const previewDownload=page.waitForEvent("download",{timeout:20000});
+ await click("Baixar PDF comparativo 2026 × 2027");
+ const previewFile=await previewDownload;
+ assert.equal(previewFile.suggestedFilename(),"ImportaFacil_Comparativo_2026_2027_Previa_32081020.pdf");
+ const previewBytes=await readFile(await previewFile.path());
+ assert.equal(previewBytes.subarray(0,4).toString(),"%PDF");
+ const {PDFDocument}=await import("pdf-lib");
+ const previewPdf=await PDFDocument.load(previewBytes);
+ assert.equal(previewPdf.getPageCount(),3);
+ assert.match(previewPdf.getTitle(),/Prévia não oficial/);
+ assert.equal(JSON.stringify(latestCalculation),originalCalculation);
+ await visible(page.getByRole("button",{name:"Baixar PDF comparativo 2026 × 2027",exact:true}));
+ console.log("BROWSER PASS stage 117 separate three-page preview PDF and immutable official result");
  await comparisonFill("Crédito de CBS 2027 (R$)","999999");
  assert.equal(await page.locator("[data-operation-comparison-result]").count(),0);
+ assert.equal(await page.getByRole("button",{name:"Baixar PDF comparativo 2026 × 2027",exact:true}).count(),0);
  await click("Voltar ao resultado de 2026");
  assert.equal(JSON.stringify(latestCalculation),originalCalculation);
  await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
@@ -492,5 +508,3 @@ try{
  assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
  console.log("PRODUCTION PASS database readiness");
 }catch(error){console.error("AUDIT PAGE",await page.locator("body").innerText().catch(()=> "Unavailable"));throw error;}finally{await browser.close();}
-
-
