@@ -12,6 +12,8 @@ import MobileBottomNav from "../components/MobileBottomNav";
 import Reform2027ImportPreview from "../components/Reform2027ImportPreview";
 import ReformTransitionPanel from "../components/ReformTransitionPanel";
 import Reform2027SalePreview from "../components/Reform2027SalePreview";
+import ReformOperationComparison from "../components/ReformOperationComparison";
+import {deriveComparisonSource} from "../../lib/reform-operation-comparison";
 import { requiresDuimp, defaultImportDeclaration, assessImportDeclaration, importDeclarationMessage, DI_SHUTDOWN_SOURCE, DUIMP_FEE_SOURCE, SISCOMEX_FEE_SOURCE, supportsSiscomexFeeDate, SISCOMEX_FEE_DATE_MESSAGE, resolveImportAdditionCount, estimateSiscomexFee, ADDITIONS_MESSAGE } from "../../lib/import-declaration-period";
 import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
@@ -136,6 +138,7 @@ export default function SimulationV2Page() {
   const [date, setDate] = useState(today);
   const [transitionMode, setTransitionMode] = useState(false);
   const [saleMode, setSaleMode] = useState(false);
+  const [operationCompare,setOperationCompare]=useState(false);
   const [destinationUf, setDestinationUf] = useState("SC");
   const [exchange, setExchange] = useState(5.5);
   const [freight, setFreight] = useState(1200);
@@ -231,6 +234,7 @@ export default function SimulationV2Page() {
   );
 
   const invalidate = () => {
+    setOperationCompare(false);
     calculationController.current?.abort();
     calculationController.current = null;
     setLoading(false);
@@ -481,6 +485,7 @@ export default function SimulationV2Page() {
     }
   }
 
+  const comparisonSource=deriveComparisonSource(result,items[0]?.destination);
   const status = (result?.status || "calculated") as Status;
   const resultStyle = statusStyle[status];
   const resolvedAdditions=additionsOverride!==null&&!/^\d{1,5}$/.test(additionsOverride)?null:resolveImportAdditionCount(items.length,additionsOverride===null?items.length:Number(additionsOverride),additionsOverride===null?"auto":"manual");
@@ -510,15 +515,15 @@ export default function SimulationV2Page() {
           <div className="simulatorHeroCopy">
             <div className="eyebrow dark">NOVA SIMULAÇÃO</div>
             <h1 id="simulator-title">Nova simulação de importação</h1>
-            <p>{saleMode ? "Estime o preço comercial e os tributos de saída de uma revenda em 2027." : transitionMode ? "Analise separadamente a importação, o faturamento e os créditos da virada do exercício." : futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
-            {!futureTaxYear && !transitionMode && !saleMode && <div className="simulatorProgress" aria-label="Etapas da simulação">
+            <p>{operationCompare ? "Compare dois cenários de nacionalização e venda, com o mesmo lote e margem comercial." : saleMode ? "Estime o preço comercial e os tributos de saída de uma revenda em 2027." : transitionMode ? "Analise separadamente a importação, o faturamento e os créditos da virada do exercício." : futureTaxYear ? "Consulte a prévia de CBS e IBS enquanto a simulação integral de 2027 está em homologação." : "Preencha os dados da operação para estimar custos, tributos e o desembolso bruto da sua importação."}</p>
+            {!futureTaxYear && !transitionMode && !saleMode && !operationCompare && <div className="simulatorProgress" aria-label="Etapas da simulação">
               <div className="simulatorProgressStep active"><span>1</span><b>Operação</b></div>
               <div className="simulatorProgressStep"><span>2</span><b>Mercadoria</b></div>
               <div className="simulatorProgressStep"><span>3</span><b>Custos</b></div>
               <div className="simulatorProgressStep"><span>4</span><b>Revisão</b></div>
             </div>}
           </div>
-          {!futureTaxYear && !transitionMode && !saleMode && <div className="simulatorHeroCard">
+          {!futureTaxYear && !transitionMode && !saleMode && !operationCompare && <div className="simulatorHeroCard">
             <div className="simulatorHeroCardTitle">
               <span className="simulatorHeroIcon" aria-hidden="true">▦</span>
               <div><small>RESUMO ESTIMADO</small><b>{name || "Nova simulação"}</b></div>
@@ -542,7 +547,7 @@ export default function SimulationV2Page() {
         <button type="button" className="secondaryBtn" aria-expanded={transitionMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setSaleMode(false);setTransitionMode(current=>!current)}}>{transitionMode?"Voltar à simulação":"Analisar transição 2026–2027"}</button>
         <button type="button" className="secondaryBtn" style={{marginLeft:8,marginTop:8}} aria-expanded={saleMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setTransitionMode(false);setSaleMode(current=>!current)}}>{saleMode?"Voltar à simulação":"Formar preço de venda 2027"}</button>
       </div>
-      {saleMode ? <Reform2027SalePreview/> : transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
+      {operationCompare && comparisonSource ? <ReformOperationComparison source={comparisonSource} onClose={()=>setOperationCompare(false)}/> : saleMode ? <Reform2027SalePreview/> : transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
         <section className="card" style={{marginBottom:18}}>
           <h2>Data da operação</h2>
           <div className="fields" style={{maxWidth:360}}>
@@ -909,6 +914,11 @@ export default function SimulationV2Page() {
             )}
           </div>
 
+          {result.summary && <div style={{background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:14,marginBottom:16}}>
+            <strong>Reforma tributária · comparação de operações</strong>
+            <p style={{fontSize:13,margin:"6px 0"}}>{comparisonSource?"Compare este custo calculado de 2026 com uma importação e venda hipotéticas de 2027.":"Disponível para um item de revenda com cálculo concluído e custo econômico validado em 2026, no Lucro Real ou Presumido."}</p>
+            {comparisonSource&&<button type="button" className="secondaryBtn" disabled={saving||pdfGenerating} onClick={()=>{setOperationCompare(true);window.scrollTo({top:0,behavior:"smooth"})}}>Comparar operação 2026 × 2027</button>}
+          </div>}
           {!result.summary && result.completion && (
             <div className="incompleteProgress">
               <div>
