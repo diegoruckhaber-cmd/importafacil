@@ -111,19 +111,19 @@ export function calculateSale2027Preview(input:SalePreviewInput):SalePreviewResu
   if("status" in output)return output;
   const {icms,ipi}=output;
   const saleTaxes=icms+ipi+cbs+state+municipal,total=base+saleTaxes;
+  if(![saleTaxes,total].every(validMoney))return fail("requires_input","O total da venda ultrapassa o limite de R$ 10 bilhões; use análise específica.");
   return {status:"preview",official:false,grossCostBrl:prepared.grossCostBrl,creditsBrl:prepared.creditsBrl,netCostBrl:prepared.netCostBrl,baseBrl:prepared.baseBrl,commercialDifferenceBrl:prepared.commercialDifferenceBrl,commercialMarginPercent:prepared.commercialMarginPercent,icmsOutputBrl:icms/100,ipiOutputBrl:ipi/100,cbsBrl:cbs/100,ibsStateBrl:state/100,ibsMunicipalBrl:municipal/100,ibsBrl:(state+municipal)/100,commercialTotalBrl:total/100,merchandisePriceBrl:(base+icms)/100,saleTaxesBrl:saleTaxes/100,outputMode:input.outputMode==="rates"?"rates":"amounts",icmsBaseBrl:output.icmsBase===null?null:output.icmsBase/100,ipiBaseBrl:output.ipiBase===null?null:output.ipiBase/100,icmsRatePercent:output.icmsRate===null?null:output.icmsRate/100,ipiRatePercent:output.ipiRate===null?null:output.ipiRate/100,icmsConsumptionTreatment:output.treatment,legalReference:output.reference,rates:REFORM_2027_RATES};
 }
 
 
 // Isolated counterfactual: same net commercial base/margin, not a recalculation of 2026 import cost.
-export type SaleComparison2026Result=Failure|{status:"comparison";official:false;referenceDate:string;baseBrl:number;pisCofinsBaseBrl:number;icmsBaseBrl:number;ipiBaseBrl:number;pisBrl:number;cofinsBrl:number;icmsBrl:number;ipiBrl:number;merchandisePriceBrl:number;saleTaxesBrl:number;commercialTotalBrl:number;deltaTotalBrl:number;deltaPercent:number;rates:{pis:number;cofins:number;icms:number;ipi:number}};
-export function calculateSale2026Comparison(input:SaleComparison2026Input,sale:SalePreviewResult):SaleComparison2026Result {
-  if(sale?.status!=="preview"||sale.official!==false)return fail("requires_input","Calcule a prévia 2027 antes de comparar.");
+export type Sale2026AtBaseResult=Failure|{status:"comparison";official:false;referenceDate:string;baseBrl:number;pisCofinsBaseBrl:number;icmsBaseBrl:number;ipiBaseBrl:number;pisBrl:number;cofinsBrl:number;icmsBrl:number;ipiBrl:number;merchandisePriceBrl:number;saleTaxesBrl:number;commercialTotalBrl:number;rates:{pis:number;cofins:number;icms:number;ipi:number}};
+export function calculateSale2026AtBase(input:SaleComparison2026Input,baseBrl:number):Sale2026AtBaseResult {
   if(!input||input.confirmed!==true)return fail("requires_input","Confirme o cenário hipotético 2026: mesmas premissas econômicas, venda B2B ordinária, alíquotas validadas, dispensa de recolhimento IBS/CBS do art. 348 e exclusão de ICMS/IPI das contribuições.");
   if(!validDate(input.referenceDate)||input.referenceDate<"2026-01-01"||input.referenceDate>"2026-12-31")return fail("requires_input","Informe uma data de referência válida de 2026.");
   const icmsRate=validRate(input.icmsRate,10000),ipiRate=validRate(input.ipiRate,10000,true),pisRate=validRate(input.pisRate,5000),cofinsRate=validRate(input.cofinsRate,5000);
   if(icmsRate===null||ipiRate===null||pisRate===null||cofinsRate===null||pisRate+cofinsRate>=5000)return fail("requires_input","Informe as quatro alíquotas confirmadas. ICMS <100%, IPI até 100%, PIS+Cofins <50%; outras situações exigem análise específica.");
-  const base=Math.round(sale.baseBrl*100);
+  const base=Math.round(baseBrl*100);
   if(!validMoney(base)||base===0)return fail("requires_input","Base comercial inválida.");
   // PIS and Cofins inside the price, but ICMS destaque and IPI fora excluded from their base.
   // Find the nearest exact cent reconciliation, accounting for rounding each contribution individually.
@@ -138,6 +138,14 @@ export function calculateSale2026Comparison(input:SaleComparison2026Input,sale:S
   const merchandise=grossUp(contributionBase,icmsRate),icms=merchandise-contributionBase,ipi=rateAmount(merchandise,ipiRate);
   const total=merchandise+ipi,taxes=pis+cofins+icms+ipi;
   if(![contributionBase,merchandise,icms,ipi,total,taxes].every(validMoney))return fail("requires_input","O cenário ultrapassa o limite de R$ 10 bilhões; use análise específica.");
-  const delta=Math.round(sale.commercialTotalBrl*100)-total;
-  return {status:"comparison",official:false,referenceDate:input.referenceDate,baseBrl:base/100,pisCofinsBaseBrl:contributionBase/100,icmsBaseBrl:merchandise/100,ipiBaseBrl:merchandise/100,pisBrl:pis/100,cofinsBrl:cofins/100,icmsBrl:icms/100,ipiBrl:ipi/100,merchandisePriceBrl:merchandise/100,saleTaxesBrl:taxes/100,commercialTotalBrl:total/100,deltaTotalBrl:delta/100,deltaPercent:delta/total*100,rates:{pis:pisRate/100,cofins:cofinsRate/100,icms:icmsRate/100,ipi:ipiRate/100}};
+  return {status:"comparison",official:false,referenceDate:input.referenceDate,baseBrl:base/100,pisCofinsBaseBrl:contributionBase/100,icmsBaseBrl:merchandise/100,ipiBaseBrl:merchandise/100,pisBrl:pis/100,cofinsBrl:cofins/100,icmsBrl:icms/100,ipiBrl:ipi/100,merchandisePriceBrl:merchandise/100,saleTaxesBrl:taxes/100,commercialTotalBrl:total/100,rates:{pis:pisRate/100,cofins:cofinsRate/100,icms:icmsRate/100,ipi:ipiRate/100}};
+}
+
+export type SaleComparison2026Result=Failure|(Extract<Sale2026AtBaseResult,{status:"comparison"}>&{deltaTotalBrl:number;deltaPercent:number});
+export function calculateSale2026Comparison(input:SaleComparison2026Input,sale:SalePreviewResult):SaleComparison2026Result {
+  if(sale?.status!=="preview"||sale.official!==false)return fail("requires_input","Calcule a prévia 2027 antes de comparar.");
+  const result=calculateSale2026AtBase(input,sale.baseBrl);
+  if(result.status!=="comparison")return result;
+  const delta=Math.round(sale.commercialTotalBrl*100)-Math.round(result.commercialTotalBrl*100);
+  return {...result,deltaTotalBrl:delta/100,deltaPercent:delta/(result.commercialTotalBrl*100)*100};
 }
