@@ -14,6 +14,8 @@ import ReformTransitionPanel from "../components/ReformTransitionPanel";
 import Reform2027SalePreview from "../components/Reform2027SalePreview";
 import ReformOperationComparison from "../components/ReformOperationComparison";
 import {deriveComparisonSource} from "../../lib/reform-operation-comparison";
+import ReformMultiComparison from "../components/ReformMultiComparison";
+import {deriveMultiComparisonSource,MAX_COMPARISON_ITEMS} from "../../lib/reform-multi-comparison";
 import { requiresDuimp, defaultImportDeclaration, assessImportDeclaration, importDeclarationMessage, DI_SHUTDOWN_SOURCE, DUIMP_FEE_SOURCE, SISCOMEX_FEE_SOURCE, supportsSiscomexFeeDate, SISCOMEX_FEE_DATE_MESSAGE, resolveImportAdditionCount, estimateSiscomexFee, ADDITIONS_MESSAGE } from "../../lib/import-declaration-period";
 import { assessImportTaxDate } from "../../lib/import-tax-period";
 import { isEuropeanUnionOrigin, isMercosurEuVehicleQuotaNcm, isMercosurEuVehicleScope, MERCOSUR_EU_VEHICLE_QUOTA_SOURCE } from "../../lib/mercosur-eu-import-preference";
@@ -486,6 +488,7 @@ export default function SimulationV2Page() {
   }
 
   const comparisonSource=deriveComparisonSource(result,items[0]?.destination);
+  const multiComparisonSource=deriveMultiComparisonSource(result,items);
   const status = (result?.status || "calculated") as Status;
   const resultStyle = statusStyle[status];
   const resolvedAdditions=additionsOverride!==null&&!/^\d{1,5}$/.test(additionsOverride)?null:resolveImportAdditionCount(items.length,additionsOverride===null?items.length:Number(additionsOverride),additionsOverride===null?"auto":"manual");
@@ -547,7 +550,7 @@ export default function SimulationV2Page() {
         <button type="button" className="secondaryBtn" aria-expanded={transitionMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setSaleMode(false);setTransitionMode(current=>!current)}}>{transitionMode?"Voltar à simulação":"Analisar transição 2026–2027"}</button>
         <button type="button" className="secondaryBtn" style={{marginLeft:8,marginTop:8}} aria-expanded={saleMode} disabled={saving||pdfGenerating} onClick={()=>{invalidate();setTransitionMode(false);setSaleMode(current=>!current)}}>{saleMode?"Voltar à simulação":"Formar preço de venda 2027"}</button>
       </div>
-      {operationCompare && comparisonSource ? <ReformOperationComparison source={comparisonSource} onClose={()=>setOperationCompare(false)}/> : saleMode ? <Reform2027SalePreview/> : transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
+      {operationCompare && multiComparisonSource ? <ReformMultiComparison source={multiComparisonSource} onClose={()=>setOperationCompare(false)}/> : operationCompare && comparisonSource ? <ReformOperationComparison source={comparisonSource} onClose={()=>setOperationCompare(false)}/> : saleMode ? <Reform2027SalePreview/> : transitionMode ? <ReformTransitionPanel registrationDate={date}/> : futureTaxYear ? <>
         <section className="card" style={{marginBottom:18}}>
           <h2>Data da operação</h2>
           <div className="fields" style={{maxWidth:360}}>
@@ -916,8 +919,8 @@ export default function SimulationV2Page() {
 
           {result.summary && <div style={{background:"#eef4ff",border:"1px solid #c8d7ff",borderRadius:12,padding:14,marginBottom:16}}>
             <strong>Reforma tributária · comparação de operações</strong>
-            <p style={{fontSize:13,margin:"6px 0"}}>{comparisonSource?"Compare este custo calculado de 2026 com uma importação e venda hipotéticas de 2027.":"Disponível para um item de revenda com cálculo concluído e custo econômico validado em 2026, no Lucro Real ou Presumido."}</p>
-            {comparisonSource&&<button type="button" className="secondaryBtn" disabled={saving||pdfGenerating} onClick={()=>{setOperationCompare(true);window.scrollTo({top:0,behavior:"smooth"})}}>Comparar operação 2026 × 2027</button>}
+            <p style={{fontSize:13,margin:"6px 0"}}>{(comparisonSource||multiComparisonSource)?"Compare este custo calculado de 2026 com importação e venda hipotéticas de 2027.":"Disponível para 1 a "+MAX_COMPARISON_ITEMS+" itens de revenda com cálculo concluído e custo econômico conciliado em 2026, no Lucro Real ou Presumido."}</p>
+            {(comparisonSource||multiComparisonSource)&&<button type="button" className="secondaryBtn" disabled={saving||pdfGenerating} onClick={()=>{setOperationCompare(true);window.scrollTo({top:0,behavior:"smooth"})}}>Comparar operação 2026 × 2027</button>}
           </div>}
           {!result.summary && result.completion && (
             <div className="incompleteProgress">
@@ -1474,6 +1477,3 @@ function ItemNum({
 function Check({ label, checked, set }: { label: string; checked: boolean; set: (value: boolean) => void }) {
   return <label><input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />{label}</label>;
 }
-
-
-

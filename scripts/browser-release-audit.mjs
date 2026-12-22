@@ -503,6 +503,64 @@ try{
  await click("Voltar à simulação");
  await visible(page.getByRole("button",{name:"Calcular importação",exact:true}));
  console.log("BROWSER PASS DUIMP cutoff, 2027 sale preview cost and margin, independent output taxes, reconfirmation, mobile and safe return");
+ // Stage 118: two valid server-calculated items, cent-reconciled source and independent per-item premises.
+ await page.goto(base+"/simulacao-v2");
+ await visible(page.getByRole("heading",{name:"Nova simulação de importação"}));
+ await page.locator('input[type="date"]').fill("2026-09-22");
+ await field("Regime tributário da empresa","select").selectOption("lucro-real");
+ await field("Modal","select").selectOption("air");
+ await click("+ Adicionar item");
+ const productCards=page.locator("article.miniCard");
+ assert.equal(await productCards.count(),2);
+ for(let j=0;j<2;j++){
+  const product=productCards.nth(j);
+  await product.getByPlaceholder("Digite ao menos 2 números").fill("32081020");
+  await product.getByPlaceholder("Ex.: China").fill("México");
+  await product.locator("label").filter({hasText:"Peso líquido kg"}).locator("input").fill(String(150+50*j));
+  await product.locator("label").filter({hasText:"Peso líquido kg"}).locator("input").blur();
+ }
+ await click("Calcular importação");
+ await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
+ assert.equal(latestCalculation.completion.completedItems,2);
+ assert.ok(latestCalculation.summary.economicNetCostBrl>0);
+ const multiOriginal=JSON.stringify(latestCalculation);
+ await click("Comparar operação 2026 × 2027");
+ await visible(page.getByRole("heading",{name:"Comparativo integrado · 2 itens · 2026 × 2027"}));
+ await click("Calcular comparativo consolidado");
+ await visible(page.getByText("Comparativo consolidado não calculado",{exact:true}));
+ for(const [l,v] of [["Liberação da importação 2026","2026-09-24"],["Data da venda 2026","2026-10-01"],["Registro da importação 2027","2027-01-01"],["Liberação da importação 2027","2027-01-03"],["Data da venda 2027","2027-01-10"],["Despesas operacionais comuns 2027 fora da base (R$)","100.01"]])await comparisonFill(l,v);
+ await page.getByLabel("Modalidade comum",{exact:true}).selectOption("own_resale");
+ await page.getByLabel("UF vendedor",{exact:true}).selectOption("SC");
+ await page.getByLabel("UF comprador",{exact:true}).selectOption("SP");
+ await page.getByLabel("Critério de rateio",{exact:true}).selectOption("customs_value");
+ for(let j=0;j<2;j++){
+  await page.getByLabel("Produto em edição",{exact:true}).selectOption(String(j));
+  for(const l of ["Valor aduaneiro","Imposto de Importação (II)","Imposto Seletivo (IS)","Taxa Siscomex","AFRMM","Cide-Combustíveis","Direitos antidumping","Direitos compensatórios","Medidas de salvaguarda","Outros tributos, taxas e direitos incidentes"])await comparisonFill(l+" 2027 (R$)",l==="Valor aduaneiro"?(j?"40000":"80000"):"0");
+  for(const l of ["IPI da importação 2027 (R$)","ICMS da importação 2027 (R$)","Despesas diretas fora da base 2027 (R$)","Crédito de ICMS 2027 (R$)","Crédito de IPI 2027 (R$)","Crédito de CBS 2027 (R$)","Crédito de IBS 2027 (R$)"])await comparisonFill(l,"0");
+  for(const [l,v] of [["Margem comercial do produto (%)",j?"25":"20"],["ICMS de saída 2026 (%)","12"],["IPI de saída 2026 (%)","5"],["PIS de saída 2026 (%)","1.65"],["Cofins de saída 2026 (%)","7.6"],["ICMS de saída 2027 (%)",j?"18":"12"],["IPI de saída 2027 (%)","0"],["Referência fiscal da saída 2027","Hipótese sintética de auditoria"]])await comparisonFill(l,v);
+  await page.getByLabel("CBS/IBS na base do ICMS 2027",{exact:true}).selectOption(j?"exclude":"include");
+ }
+ await visible(page.locator("[data-multi-allocation]"));
+ for(let j=0;j<2;j++){await page.getByLabel("Produto em edição",{exact:true}).selectOption(String(j));await comparisonCheck("Confirmar premissas deste produto")}
+ await comparisonCheck("Confirmar operação e rateio");
+ await click("Calcular comparativo consolidado");
+ await visible(page.locator("[data-multi-comparison-result]"));
+ assert.equal(await page.getByRole("button",{name:"Salvar no histórico",exact:true}).count(),0);
+ assert.ok(Number.isFinite(Number(await page.locator("[data-multi-comparison-delta]").getAttribute("data-multi-comparison-delta"))));
+ const multiDownload=page.waitForEvent("download",{timeout:20000});
+ await click("Baixar PDF comparativo consolidado");
+ const multiFile=await multiDownload;
+ assert.equal(multiFile.suggestedFilename(),"ImportaFacil_Comparativo_Consolidado_2026_2027_Previa.pdf");
+ const multiDoc=await PDFDocument.load(await readFile(await multiFile.path()));
+ assert.equal(multiDoc.getPageCount(),8);
+ assert.match(multiDoc.getTitle(),/consolidado.*Prévia não oficial/);
+ await comparisonFill("Margem comercial do produto (%)","30");
+ assert.equal(await page.locator("[data-multi-comparison-result]").count(),0);
+ assert.equal(await page.getByRole("button",{name:"Baixar PDF comparativo consolidado",exact:true}).count(),0);
+ await click("Voltar ao resultado de 2026");
+ assert.equal(JSON.stringify(latestCalculation),multiOriginal);
+ await visible(page.getByRole("button",{name:"Salvar no histórico",exact:true}));
+ console.log("BROWSER PASS stage 118 actual multi-item calculation, reconciled allocation, two rates/margins, PDF and invalidation");
  // Check the real deployed public health only; no mutation or auth test on production.
  const health=await fetch("https://importafacil-gamma.vercel.app/api/health/database",{signal:AbortSignal.timeout(15000)});
  assert.equal(health.status,200);assert.equal((await health.json()).ok,true);
