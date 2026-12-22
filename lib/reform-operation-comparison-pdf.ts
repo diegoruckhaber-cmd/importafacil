@@ -69,7 +69,7 @@ export function prepareOperationComparisonReport(source:ComparisonSource,input:O
  return {r,comparison,imports26,base27,imports27,sales};
 }
 
-export async function buildOperationComparisonPdf(source:ComparisonSource,input:OperationComparisonInput,generatedAt=new Date()){
+export async function buildOperationComparisonPdf(source:ComparisonSource,input:OperationComparisonInput,generatedAt=new Date(),options:{suppressPageLabels?:boolean}={}){
  const model=prepareOperationComparisonReport(source,input);
  const {r}=model;
  const pdf=await PDFDocument.create(), regular=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -160,8 +160,8 @@ export async function buildOperationComparisonPdf(source:ComparisonSource,input:
 
  pdf.getPages().forEach((p,i)=>{
   page=p;rect(M,785,W,22,SOFT,LINE);put("Estimativa não homologada • Não é NF-e, saldo fiscal ou cálculo oficial de 2027.",M+8,791,7.8,bold,DARK,"left",W-16);
-  line(813);put("ImportaFácil | Gerado em "+generatedLabel,M,820,7,regular,MUTED);
-  put("Página "+(i+1)+" de "+pdf.getPageCount(),A4[0]-M,820,7,regular,MUTED,"right");
+  line(813);if(!options.suppressPageLabels){put("ImportaFácil | Gerado em "+generatedLabel,M,820,7,regular,MUTED);
+  put("Página "+(i+1)+" de "+pdf.getPageCount(),A4[0]-M,820,7,regular,MUTED,"right");}
  });
  return pdf.save();
 }
